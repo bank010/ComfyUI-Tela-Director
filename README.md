@@ -1,49 +1,249 @@
 # ComfyUI Tela Director
 
-多段 **r2v** + **Tela 逐段采样**；画布界面使用 **MiniMax H3 导演台**（时间轴、素材组、参考图上传），与本插件 **不会**再叠一层简化 UI。
+多段 **r2v（参考主体生视频）**：画布用 **MiniMax H3 导演台**（时间轴、素材组、参考图/音视频上传），每一段用 **[ComfyUI-Mie-Tela](https://github.com/MieMieeeee/ComfyUI-Mie-Tela)** 做加速采样。本插件 **不再** 提供第二层简化导演台 UI。
 
-## 依赖
+成片在 ComfyUI 里接 **CreateVideo → SaveVideo**（输出 mp4，不是 SaveImage）。
 
-- ComfyUI + [ComfyUI-Mie-Tela](https://github.com/MieMieeeee/ComfyUI-Mie-Tela)
-- [ComfyUI_MiniMaxH3_Director](https://github.com/AIMixer/ComfyUI_MiniMaxH3_Director)（**导演台界面** + 参考音视频读 input）
-- Ref2VA 权重与 VAE / 文本编码器
+---
 
-## 安装
+## 一、需要哪些仓库（全部清单）
+
+下面 **四个部分** 缺一不可（前三个是 Git 仓库，第四个是 ComfyUI 本体与模型文件）。
+
+| # | 内容 | 仓库 / 来源 | 装到哪 | 作用 |
+|---|------|-------------|--------|------|
+| 1 | **ComfyUI 主干** | [Comfy-Org/ComfyUI](https://github.com/Comfy-Org/ComfyUI) 或 [comfyanonymous/ComfyUI](https://github.com/comfyanonymous/ComfyUI) | 你的 ComfyUI 根目录 | 需 **≥ v0.30.0**，自带官方 **MiniMax H3** 节点与模型目录约定 |
+| 2 | **本插件** | [bank010/ComfyUI-Tela-Director](https://github.com/bank010/ComfyUI-Tela-Director) | `ComfyUI/custom_nodes/ComfyUI-Tela-Director` | 多段 timeline 解析 + 逐段调用 Tela `sample_h3` |
+| 3 | **MiniMax 导演台** | [AIMixer/ComfyUI_MiniMaxH3_Director](https://github.com/AIMixer/ComfyUI_MiniMaxH3_Director) | `ComfyUI/custom_nodes/ComfyUI_MiniMaxH3_Director` | **完整导演台前端**；参考音视频从 `ComfyUI/input` 读取 |
+| 4 | **Tela 运行时包装** | [MieMieeeee/ComfyUI-Mie-Tela](https://github.com/MieMieeeee/ComfyUI-Mie-Tela) | `ComfyUI/custom_nodes/ComfyUI-Mie-Tela` | 提供 `sample_h3`、Ref2VA 采样；需跑其 **install** 下载 Tela 官方 Linux/Windows 包 |
+
+### 本仓库里还包含什么（clone 后自带）
+
+| 路径 | 说明 |
+|------|------|
+| `director_node.py` / `plan.py` | 后端节点与 `timeline_data` v5 解析 |
+| `js/tela_director.js` | 仅删旧 `picture_*` 接口；**不**画导演台 |
+| `scripts/patch_minimax_timeline_for_tela.py` | **必跑**：把 Tela 节点注册进 MiniMax 导演台 UI |
+| `example_workflows/*.json` | API 示例（部分为低分辨率快跑通用） |
+| `scripts/run_api_test_*.py` | 服务器 API 联调脚本（可选） |
+| `tests/` | 单元测试 |
+
+### 不需要安装的仓库
+
+- **[ComfyUI-Mie-Tela-Director](https://github.com/MieMieeeee/ComfyUI-Mie-Tela-Director)**（若存在拆节点方案）：**不要**与本项目混用；本方案是 **Tela Director + MiniMax 导演台**，不是 Mie 拆节点导演台。
+
+### 可选（画质二采 / 放大）
+
+| 内容 | 仓库 | 说明 |
+|------|------|------|
+| MiniMax **Director Refine** 节点 | 已包含在 **ComfyUI_MiniMaxH3_Director** 内 | 一采后再放大精修；Tela Director 直连 SaveVideo 时 **没有** 二采 |
+| H3 latent 放大权重 | 见 MiniMax Director README | 放 `ComfyUI/models/latent_upscale_models/` |
+
+---
+
+## 二、模型与权重（ComfyUI `models/` 下）
+
+节点下拉框会从 ComfyUI 扫描文件名；名称因下载源可能略有不同，但类型需对齐：
+
+| 类型 | `folder_paths` 目录 | 本节点优先匹配的名字（子串） |
+|------|-------------------|------------------------------|
+| 扩散 / Ref2VA checkpoint | `models/diffusion_models/` | 含 **`_tela`** 或 **`ref2va`** 的 Ref2VA 权重 |
+| 文本编码器 | `models/text_encoders/` | **`qwen3vl_32b_minimax_h3_int8_convrot`** 或 **`minimax_h3`** |
+| 视频 VAE | `models/vae/` | **`minimax_h3_video_vae_int8_convrot`** 或 **`minimax_h3_video_vae_fp16`**（fp16 通常略更清晰） |
+| 音频 VAE | `models/vae/` | **`minimax_h3_audio_vae_fp32`** 或 **`audio_vae`** |
+
+具体下载方式见 [ComfyUI MiniMax H3 文档](https://docs.comfy.org/tutorials/video/minimax/minimax-h3) 与 MiniMax / Comfy 官方工作流。  
+**Mie-Tela** 安装完成后，用节点 **「Tela Check Runtime 🐑」** 检查 CUDA 与 Tela 包是否就绪（不代替模型是否齐全）。
+
+---
+
+## 三、环境要求
+
+- **OS**：与 Mie-Tela 一致——**Linux x86_64** 或 **Windows x64**
+- **GPU**：NVIDIA + CUDA（Tela 加速依赖官方 Tela 运行时）
+- **Python**：≥ 3.10（与当前 ComfyUI 环境一致）
+- **ComfyUI**：≥ **0.30.0**（含官方 MiniMax H3）
+
+---
+
+## 四、全新安装（从零到能用）
+
+以下路径假设 ComfyUI 根目录为 `ComfyUI`，请按你的实际路径替换。
+
+### 1. 安装 ComfyUI 并确认版本 ≥ 0.30.0
+
+按官方文档安装即可。
+
+### 2. 克隆三个 custom_nodes 插件
 
 ```bash
 cd ComfyUI/custom_nodes
-git clone https://github.com/bank010/ComfyUI-Tela-Director.git
-# 还需 clone ComfyUI_MiniMaxH3_Director、ComfyUI-Mie-Tela
 
+git clone https://github.com/bank010/ComfyUI-Tela-Director.git
+git clone https://github.com/AIMixer/ComfyUI_MiniMaxH3_Director.git
+git clone https://github.com/MieMieeeee/ComfyUI-Mie-Tela.git
+```
+
+### 3. Python 依赖
+
+使用 **ComfyUI 正在使用的同一个 Python**：
+
+```bash
+# MiniMax 导演台（时间轴读视频等）
+pip install -r ComfyUI_MiniMaxH3_Director/requirements.txt
+
+# Mie-Tela：按该仓库 README 执行 install（会下载 Tela 官方包到插件 .runtime/）
+# 常见做法（以 Mie-Tela 仓库当前文档为准）：
+#   python ComfyUI-Mie-Tela/install.py
+# 或通过 ComfyUI Manager 安装 Mie-Tela 时自动执行
+```
+
+### 4. 安装模型
+
+将 H3 / Ref2VA / VAE / 文本编码器放到上表对应 `models/` 子目录。
+
+### 5. **必须执行** MiniMax 补丁（挂导演台 UI）
+
+导演台 JavaScript 在 **MiniMax 插件**里；补丁让 `MieTelaDirector*` 与 `MiniMaxH3Director` 共用同一套界面。
+
+```bash
+cd ComfyUI/custom_nodes
 python3 ComfyUI-Tela-Director/scripts/patch_minimax_timeline_for_tela.py "$(pwd)"
 ```
 
-重启 ComfyUI，**硬刷新**浏览器。节点：**Tela Director · 参考生视频 🐑**
+成功时会提示 patched 或 `already fully patched`。  
+可自检 MiniMax 文件里是否含有标记 `TELA_DIRECTOR_NODE_BRIDGE`：
 
-`patch_minimax_timeline_for_tela.py` 只需执行一次（升级 MiniMax 插件后若界面丢失再执行）。
+```bash
+grep -c TELA_DIRECTOR_NODE_BRIDGE \
+  ComfyUI_MiniMaxH3_Director/web/js/minimax_timeline.js
+# 期望输出 1
+```
 
-## 界面
+### 6. 重启与浏览器
 
-- **只有** MiniMax 导演台那一套（你截图里带素材 1、预览、时间轴刻度那版）
-- 采样：Comfy 原生 **seed / 降噪 / 步数 / 显存**
-- 成片：**CreateVideo → SaveVideo**
+```bash
+# 按你的方式重启 ComfyUI（systemd / supervisor / 手动）
+```
 
-参考图在导演台格子里上传，无 `picture_*` 接口。
+浏览器打开 ComfyUI 后 **硬刷新**（Mac：`Cmd+Shift+R`，Windows：`Ctrl+Shift+R`）。
 
-## 画质与输出分辨率
+### 7. 画布上添加节点
+
+在节点菜单添加：
+
+- **Tela Director · 参考生视频 🐑**（类名 `MieTelaDirectorReferenceToVideo`）
+
+应看到 **一整块 MiniMax 导演台**（公共参数、素材 1 卡片、时间轴刻度、预览），**不应**再出现本插件早期的「内置简化导演台」顶栏。
+
+参考图、参考视频、参考音频在 **导演台格子**里上传（写入 `timeline_data`），不要找 `picture_1`…`picture_9` 接口。
+
+### 8. 成片接线
+
+```
+Tela Director (images, fps, audio)
+    → CreateVideo
+    → SaveVideo
+```
+
+### 9. 验证 Tela（建议）
+
+添加 **Tela Check Runtime 🐑**，点 **Check Runtime**，显示就绪后再跑长任务。
+
+---
+
+## 五、补丁说明（必读）
+
+| 问题 | 答案 |
+|------|------|
+| 能不能不跑 patch？ | **不能**。不 patch 则 Tela 节点通常只有普通 widgets / 空白 `timeline_data`，**没有**完整导演台。 |
+| 只跑一次吗？ | 每个环境 **至少跑一次**。之后 **升级或重新 clone `ComfyUI_MiniMaxH3_Director`** 会覆盖 `minimax_timeline.js`，需 **再跑一次** patch。 |
+| 升级 **ComfyUI-Tela-Director** 要重跑吗？ | **一般不用**，除非 README 或 release 写明要重跑。 |
+| 没 UI 怎么办？ | 确认已装 MiniMax 插件 → 跑 patch → 重启 ComfyUI → 硬刷新 → **删掉节点重新拖一个**；F12 看是否有 `[Tela Director] 未加载 MiniMax 导演台 UI`。 |
+
+---
+
+## 六、已装环境如何更新
+
+```bash
+cd ComfyUI/custom_nodes/ComfyUI-Tela-Director
+git pull
+
+cd ../ComfyUI_MiniMaxH3_Director
+git pull
+
+cd ../ComfyUI-Mie-Tela
+git pull
+# 若 Mie-Tela 要求，重新运行其 install.py
+
+cd ..
+# 若本次更新过 MiniMax 导演台，务必：
+python3 ComfyUI-Tela-Director/scripts/patch_minimax_timeline_for_tela.py "$(pwd)"
+
+# 重启 ComfyUI + 浏览器硬刷新
+```
+
+云服务器若 `git pull` 因权限失败，可用本机 `rsync` / `scp` 同步 `ComfyUI-Tela-Director` 目录，**MiniMax 有更新时同样要执行 patch**。
+
+---
+
+## 七、节点能力与常用参数
 
 | 项目 | 说明 |
 |------|------|
-| 默认档位 | 导演台 **0.4 百万像素** → 9:16 约 **480×864**（H3 一采常用档，省显存） |
-| 更清晰 | 输出区把百万像素调到 **1.0** → 9:16 约 **768×1376**；显存与耗时明显上升 |
-| 预览 | 舞台预览被缩小显示，**糊不代表成片**；以节点 `report` 里 `canvas=宽×高` 为准 |
-| 快速测试 | `example_workflows/tela_*_api.json` 部分为 **320×576 / 少步数**，仅用于跑通 API |
-| 二采 | 需要官网级锐利度可再接 MiniMax **Director Refine** 做放大精修 |
+| `task_type` | 固定 **r2v**；补丁后界面上会隐藏多余项 |
+| `timeline_data` | 导演台序列化的 JSON（v5）；**`output.width/height` 优先于** 节点上陈旧的 width/height |
+| `continuity` | **关闭** = 每段独立；多段衔接用「上一段末帧」或「上一段尾部引导」 |
+| `clear_vram_between_segments` | 多段时建议 **开启** |
+| `steps` / `denoise` / `sampler` | 与 Mie-Tela 单段采样一致；快跑可用 4 步，常规定 **8** 步起 |
+| `report` 输出 | 跑完后查看 `canvas=宽×高`，那是真实采样分辨率 |
 
-`timeline_data` 里 `output.width/height` 优先于节点上陈旧的 width/height，避免导演台已改分辨率但采样仍用低画布。
+---
 
-## 开发
+## 八、画质与输出分辨率
+
+| 项目 | 说明 |
+|------|------|
+| 默认档位 | 导演台 **0.4 百万像素** → 9:16 约 **480×864**（H3 一采常用档） |
+| 更清晰 | 输出区 **百万像素 1.0** → 9:16 约 **768×1376**；显存与时间显著增加 |
+| 预览 | 舞台预览被缩小，**糊不代表成片**；以 `report` 的 `canvas=` 为准 |
+| 示例 API | `example_workflows/tela_*_api.json` 中部分为 **320×576、少步数**，仅用于跑通 |
+| 官网级锐利 | 一采后可接 MiniMax **Director Refine**（同一 MiniMax 插件内） |
+
+---
+
+## 九、示例与工作流
+
+| 文件 | 用途 |
+|------|------|
+| `example_workflows/tela_director_ref2v_api.json` | 较长 r2v API 示例（480×864 档） |
+| `example_workflows/tela_4seg_1s_video_api.json` | 4 段短视频 API（偏低分辨率测试） |
+| `example_workflows/tela_test_1s_per_segment_api.json` | 2 段 API 测试 |
+
+---
+
+## 十、开发
 
 ```bash
+cd ComfyUI-Tela-Director
 PYTHONPATH=. python -m unittest discover -s tests -v
 ```
+
+---
+
+## 十一、架构关系（简图）
+
+```
+ComfyUI (≥0.30, 官方 H3 模型目录)
+    ├── ComfyUI-Mie-Tela          → sample_h3 / Ref2VA 加速
+    ├── ComfyUI_MiniMaxH3_Director → minimax_timeline.js 导演台 UI + 媒体 IO
+    └── ComfyUI-Tela-Director     → 解析 timeline，逐段调 Tela；js 仅桥接清理
+              ↑
+    patch_minimax_timeline_for_tela.py  （改 MiniMax JS，注册 Tela 节点类名）
+```
+
+---
+
+## License
+
+Apache-2.0（见仓库）。MiniMax、Tela、各模型权重遵循其各自许可证与使用条款。
