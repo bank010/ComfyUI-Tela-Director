@@ -1,6 +1,6 @@
 {
   "1": {
-    "class_type": "MieTelaDirector",
+    "class_type": "MieTelaDirectorReferenceToVideo",
     "inputs": {
       "checkpoint": "10Eros_Max_8stepTurbo_v1.0_ref2va-native_int8_mseclip_local_HQ_tela.safetensors",
       "text_encoder": "qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
@@ -8,9 +8,11 @@
       "audio_vae": "minimax_h3_audio_vae_fp32.safetensors",
       "width": 480,
       "height": 864,
-      "global_prompt": "The same person appears throughout. Natural office light, steady camera.",
-      "reference_files": "",
-      "segments": "{\"version\":1,\"segments\":[{\"prompt\":\"A person in a blue coat walks into a bright office and looks around.\",\"frames\":124,\"continuityFromPrev\":false},{\"prompt\":\"The person stops beside a desk, turns toward the window, and smiles.\",\"frames\":124,\"continuityFromPrev\":true}]}",
+      "ref_max_size": 864,
+      "frame_rate": 24,
+      "total_frames": 248,
+      "global_prompt": "",
+      "timeline_data": "{\n  \"version\": 5,\n  \"frameRate\": 24,\n  \"totalFrames\": 248,\n  \"width\": 480,\n  \"height\": 864,\n  \"refMaxSize\": 864,\n  \"output\": {\n    \"aspectRatio\": \"9:16 (竖屏)\",\n    \"megapixels\": 0.4,\n    \"width\": 480,\n    \"height\": 864,\n    \"longEdge\": 864,\n    \"continuityEnabled\": true,\n    \"continuityOverlapFrames\": 22,\n    \"continuityMode\": \"guide\"\n  },\n  \"global\": { \"commonEnabled\": false, \"prompt\": \"\" },\n  \"segments\": [\n    {\n      \"prompt\": \"A person in a blue coat walks into a bright office.\",\n      \"frameCount\": 124,\n      \"durationSec\": 5.167,\n      \"continuityFromPrev\": false,\n      \"refs\": [{ \"imageFile\": \"portrait.jpg\" }]\n    },\n    {\n      \"prompt\": \"The person stops beside a desk and smiles at the window.\",\n      \"frameCount\": 124,\n      \"durationSec\": 5.167,\n      \"continuityFromPrev\": true,\n      \"refs\": [{ \"imageFile\": \"portrait.jpg\" }]\n    }\n  ],\n  \"batchWorkspaces\": {\n    \"r2v\": {\n      \"segments\": [],\n      \"globalCommon\": { \"commonEnabled\": false, \"prompt\": \"\", \"refs\": [], \"refVideos\": [], \"refAudios\": [] }\n    }\n  }\n}",
       "seed": 7,
       "sampler": "euler",
       "steps": 8,
@@ -21,7 +23,7 @@
       "attention": "spark",
       "vram_budget": "auto",
       "custom_vram_budget": "",
-      "continuity": "上一段末帧",
+      "continuity": "上一段尾部引导",
       "continuity_frames": 22,
       "force_single_pass": false,
       "clear_vram_between_segments": true

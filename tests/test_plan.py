@@ -30,21 +30,23 @@ class TimelineTest(unittest.TestCase):
             {"prompt": "walks in", "seconds": 5, "continuityFromPrev": False},
             {"prompt": "turns", "frames": 22, "continuityFromPrev": True, "imageFile": "portrait.jpg"},
         ]})
-        shots = parse_timeline(raw, global_prompt="same person", reference_files="portrait.jpg, extra.png")
+        shots, _ = parse_timeline(raw, global_prompt="same person")
         self.assertEqual([shot.frames for shot in shots], [124, 22])
-        self.assertEqual(shots[0].prompt, "same person\nwalks in")
+        self.assertEqual(shots[0].prompt, "same person\n\nwalks in")
         self.assertFalse(shots[0].continuity)
         self.assertTrue(shots[1].continuity)
-        self.assertEqual(shots[1].image_files, ("portrait.jpg", "extra.png"))
+        self.assertEqual(shots[1].image_files, ("portrait.jpg",))
 
     def test_duration_without_frame_count_uses_the_nearest_grid_point(self):
         raw = json.dumps({"segments": [{"prompt": "shot", "durationSec": 15}]})
-        self.assertEqual(parse_timeline(raw)[0].frames, 362)
+        shots, _ = parse_timeline(raw)
+        self.assertEqual(shots[0].frames, 362)
 
     def test_minimax_director_timeline(self):
         raw = json.dumps({
             "version": 5,
             "frameRate": 24,
+            "output": {"width": 480, "height": 864, "continuityEnabled": True},
             "global": {"prompt": ""},
             "segments": [
                 {"prompt": "shot one", "frameCount": 362, "durationSec": 15,
@@ -53,28 +55,41 @@ class TimelineTest(unittest.TestCase):
                  "refs": [{"imageFile": "portrait.jpg"}], "refVideos": [], "refAudios": []},
             ],
         })
-        shots = parse_timeline(raw)
+        shots, layout = parse_timeline(raw)
         self.assertEqual(len(shots), 2)
         self.assertEqual(shots[0].frames, 362)
         self.assertEqual(shots[0].image_files, ("portrait.jpg",))
         self.assertTrue(shots[1].continuity)
         self.assertFalse(shots[0].continuity)
+        self.assertEqual(layout.width, 480)
+        self.assertTrue(layout.continuity_enabled)
 
     def test_widget_prompt_overrides_embedded_global_prompt(self):
         raw = json.dumps({
-            "global": {"prompt": "from timeline"},
+            "global": {"commonEnabled": True, "prompt": "from timeline"},
+            "batchWorkspaces": {"r2v": {"globalCommon": {"commonEnabled": True, "prompt": "from timeline"}}},
             "segments": [{"prompt": "shot", "frames": 22}],
         })
-        self.assertTrue(parse_timeline(raw)[0].prompt.startswith("from timeline"))
-        self.assertTrue(parse_timeline(raw, global_prompt="from widget")[0].prompt.startswith("from widget"))
+        shots, _ = parse_timeline(raw)
+        self.assertIn("from timeline", shots[0].prompt)
+        shots2, _ = parse_timeline(raw, global_prompt="from widget")
+        self.assertTrue(shots2[0].prompt.startswith("from widget"))
 
-    def test_reference_video_in_the_timeline_is_rejected(self):
+    def test_reference_video_in_the_timeline_is_accepted(self):
         raw = json.dumps({"segments": [{
             "prompt": "shot", "frames": 22,
             "referenceVideo": {"videoFile": "guide.mp4"},
         }]})
-        with self.assertRaises(ValueError):
-            parse_timeline(raw)
+        shots, _ = parse_timeline(raw)
+        self.assertEqual(shots[0].video_files, ("guide.mp4",))
+
+    def test_ref_videos_list(self):
+        raw = json.dumps({"segments": [{
+            "prompt": "shot", "frames": 22,
+            "refVideos": [{"videoFile": "a.mp4"}, {"fileName": "b.mp4"}],
+        }]})
+        shots, _ = parse_timeline(raw)
+        self.assertEqual(shots[0].video_files, ("a.mp4", "b.mp4"))
 
     def test_empty_prompt_is_rejected(self):
         with self.assertRaises(ValueError):

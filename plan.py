@@ -1,4 +1,4 @@
-"""Pure planning for the Tela director. No ComfyUI or GPU imports."""
+"""Timeline planning for Tela Director. Preserves full MiniMax director JSON."""
 
 from __future__ import annotations
 
@@ -7,34 +7,46 @@ import math
 from dataclasses import dataclass
 
 FPS = 24
-MIN_FRAMES = 22  # 17 * 1 + 5
+MIN_FRAMES = 22
 MAX_FRAMES = 17 * ((14400 - 5) // 17) + 5
 MAX_SEGMENTS = 32
+MAX_REF_IMAGES = 9
+MAX_REF_VIDEOS = 3
+MAX_REF_AUDIOS = 3
+
+
+@dataclass(frozen=True)
+class TimelineLayout:
+    width: int
+    height: int
+    ref_max_size: int
+    frame_rate: float
+    continuity_enabled: bool
+    continuity_overlap: int
+    continuity_mode: str  # guide | last_frame
 
 
 @dataclass(frozen=True)
 class Shot:
     index: int
     prompt: str
+    negative_prompt: str
     frames: int
     continuity: bool
     image_files: tuple[str, ...]
+    video_files: tuple[str, ...]
+    audio_files: tuple[str, ...]
 
     @property
     def seconds(self) -> float:
         return self.frames / FPS
 
 
-def frames_for_seconds(seconds: float) -> int:
-    """Snap a duration to the H3 grid, 17 * n + 5.
-
-    Five seconds becomes 124 frames. Fifteen seconds becomes 362 frames,
-    the same count the MiniMax director uses for a 15 second shot.
-    """
+def frames_for_seconds(seconds: float, fps: float = FPS) -> int:
     seconds = float(seconds)
     if not math.isfinite(seconds) or seconds <= 0:
         raise ValueError("片段时长必须是正数。")
-    requested = int(round(seconds * FPS))
+    requested = int(round(seconds * fps))
     n = max(0, int(round((requested - 5) / 17)))
     frames = 17 * n + 5
     if frames < MIN_FRAMES:
@@ -53,116 +65,184 @@ def validate_frames(frames: int) -> int:
     return frames
 
 
-def _frame_count(item: dict) -> int:
+def _snap_canvas(value: int, multiple: int = 32) -> int:
+    value = int(value)
+    return max(multiple, int(round(value / multiple)) * multiple)
+
+
+def _media_name(ref) -> str:
+    if isinstance(ref, str):
+        return ref.strip()
+    if isinstance(ref, dict):
+        for key in ("imageFile", "videoFile", "audioFile", "fileName"):
+            name = str(ref.get(key) or "").strip()
+            if name:
+                return name
+    return ""
+
+
+def _collect_names(refs, limit: int) -> tuple[str, ...]:
+    names: list[str] = []
+    for ref in refs or []:
+        name = _media_name(ref)
+        if name and name not in names:
+            names.append(name)
+        if len(names) >= limit:
+            break
+    return tuple(names)
+
+
+def _frame_count(item: dict, fps: float) -> int:
     for key in ("frames", "frameCount", "length"):
         if item.get(key):
             return validate_frames(item[key])
     if item.get("seconds") is not None:
-        return frames_for_seconds(item["seconds"])
+        return frames_for_seconds(item["seconds"], fps)
     if item.get("durationSec") is not None:
-        return frames_for_seconds(item["durationSec"])
-    raise ValueError("每个片段都要写 frames，或写 seconds / durationSec。")
+        return frames_for_seconds(item["durationSec"], fps)
+    raise ValueError("每个片段都要写 frames / frameCount / length，或 durationSec。")
 
 
-def _names(refs) -> list[str]:
-    names: list[str] = []
-    for ref in refs or []:
-        if isinstance(ref, str):
-            name = ref
-        elif isinstance(ref, dict):
-            name = ref.get("imageFile") or ref.get("fileName") or ""
-        else:
-            continue
-        name = str(name).strip()
-        if name and name not in names:
-            names.append(name)
-    return names
+def _merge_prompt(common: str, segment: str, *, widget_global: str = "") -> str:
+    parts = [p.strip() for p in (widget_global, common, segment) if p and str(p).strip()]
+    out = []
+    seen = set()
+    for part in parts:
+        if part not in seen:
+            out.append(part)
+            seen.add(part)
+    if not out:
+        raise ValueError("片段提示词是空的。")
+    return "\n\n".join(out)
 
 
-def _reject_unsupported_media(item: dict, index: int) -> None:
-    """File-based guide video and audio stay on the node sockets for this version."""
-    videos = []
-    for ref in item.get("refVideos") or []:
-        if isinstance(ref, dict):
-            videos.append(ref.get("videoFile") or ref.get("fileName") or "")
-        elif isinstance(ref, str):
-            videos.append(ref)
-    reference_video = item.get("referenceVideo") or {}
-    if isinstance(reference_video, dict):
-        videos.append(reference_video.get("videoFile") or "")
-    audios = []
-    for ref in item.get("refAudios") or []:
-        if isinstance(ref, dict):
-            audios.append(ref.get("audioFile") or ref.get("fileName") or "")
-        elif isinstance(ref, str):
-            audios.append(ref)
-    if any(str(name).strip() for name in videos):
-        raise ValueError(
-            f"第 {index} 段时间轴里写了参考视频。这一版请把视频接到节点的 reference_video 口。"
-        )
-    if any(str(name).strip() for name in audios):
-        raise ValueError(
-            f"第 {index} 段时间轴里写了参考音频。这一版请把音频接到节点的 reference_audio 口。"
-        )
+def _timeline_segments(data: dict) -> list[dict]:
+    items = data.get("segments")
+    if isinstance(items, list) and items:
+        return items
+    batch = data.get("batchWorkspaces") or {}
+    workspace = batch.get("r2v") or {}
+    items = workspace.get("segments")
+    if isinstance(items, list) and items:
+        return items
+    raise ValueError("时间轴里没有素材组 / 片段。")
 
 
-def _shared_names(text: str) -> list[str]:
-    names: list[str] = []
-    for part in str(text or "").replace("\n", ",").split(","):
-        name = part.strip()
-        if name and name not in names:
-            names.append(name)
-    return names
+def _sync_totals(data: dict, fps: float) -> None:
+    segments = _timeline_segments(data)
+    total = sum(_frame_count(seg, fps) for seg in segments)
+    data["totalFrames"] = total
+    cursor = 0
+    for seg in segments:
+        frames = _frame_count(seg, fps)
+        seg["frameCount"] = frames
+        seg["length"] = frames
+        seg["start"] = cursor
+        seg.setdefault("durationSec", round(frames / fps, 3))
+        cursor += frames
+    workspace = (data.get("batchWorkspaces") or {}).setdefault("r2v", {})
+    workspace["segments"] = segments
 
 
-def parse_timeline(raw: str, *, global_prompt: str = "", reference_files: str = "") -> list[Shot]:
-    """Accept this node's version-1 JSON, a bare list, or a MiniMax director timeline."""
+def parse_timeline(
+    raw: str,
+    *,
+    global_prompt: str = "",
+    width: int | None = None,
+    height: int | None = None,
+    ref_max_size: int | None = None,
+    frame_rate: float | None = None,
+) -> tuple[list[Shot], TimelineLayout]:
     text = (raw or "").strip()
     if not text:
-        raise ValueError("时间轴是空的。至少添加一个片段。")
+        raise ValueError("时间轴是空的。至少添加一个素材组。")
     try:
         data = json.loads(text)
     except json.JSONDecodeError as exc:
         raise ValueError(f"时间轴 JSON 无法解析: {exc.msg}") from exc
-
     if isinstance(data, list):
-        data = {"segments": data}
+        data = {"version": 5, "segments": data}
     if not isinstance(data, dict):
-        raise ValueError("时间轴必须是 JSON 对象或片段数组。")
+        raise ValueError("时间轴必须是 JSON 对象。")
 
-    embedded = data.get("global") if isinstance(data.get("global"), dict) else {}
-    header = (global_prompt or "").strip() or str((embedded or {}).get("prompt") or "").strip()
-    shared = _shared_names(reference_files)
-    items = data.get("segments")
-    if not isinstance(items, list) or not items:
-        raise ValueError("时间轴里没有片段。")
+    fps = float(frame_rate or data.get("frameRate") or FPS)
+    output = data.get("output") if isinstance(data.get("output"), dict) else {}
+    global_block = data.get("global") if isinstance(data.get("global"), dict) else {}
+    workspace = (data.get("batchWorkspaces") or {}).get("r2v") or {}
+    global_common = workspace.get("globalCommon") if isinstance(workspace.get("globalCommon"), dict) else {}
+    common_enabled = bool(global_block.get("commonEnabled") or global_common.get("commonEnabled"))
+
+    layout = TimelineLayout(
+        width=_snap_canvas(width or output.get("width") or data.get("width") or 864),
+        height=_snap_canvas(height or output.get("height") or data.get("height") or 480),
+        ref_max_size=int(ref_max_size or data.get("refMaxSize") or output.get("longEdge") or 864),
+        frame_rate=fps,
+        continuity_enabled=bool(output.get("continuityEnabled")),
+        continuity_overlap=int(output.get("continuityOverlapFrames") or 22),
+        continuity_mode=str(output.get("continuityMode") or "guide").lower(),
+    )
+
+    common_prompt = ""
+    common_images: list[str] = []
+    common_videos: list[str] = []
+    common_audios: list[str] = []
+    if common_enabled:
+        common_prompt = str(global_common.get("prompt") or global_block.get("prompt") or "").strip()
+        common_images = list(_collect_names(global_common.get("refs") or global_block.get("refs"), MAX_REF_IMAGES))
+        common_videos = list(_collect_names(global_common.get("refVideos") or global_block.get("refVideos"), MAX_REF_VIDEOS))
+        common_audios = list(_collect_names(global_common.get("refAudios") or global_block.get("refAudios"), MAX_REF_AUDIOS))
+
+    items = _timeline_segments(data)
     if len(items) > MAX_SEGMENTS:
-        raise ValueError(f"片段不能超过 {MAX_SEGMENTS} 段。")
+        raise ValueError(f"素材组不能超过 {MAX_SEGMENTS} 组。")
 
     shots: list[Shot] = []
     for index, item in enumerate(items, start=1):
         if not isinstance(item, dict):
-            raise ValueError(f"第 {index} 段不是 JSON 对象。")
-        _reject_unsupported_media(item, index)
-        prompt = str(item.get("prompt") or "").strip()
-        if header and prompt:
-            prompt = header + "\n" + prompt
-        elif header:
-            prompt = header
-        if not prompt:
-            raise ValueError(f"第 {index} 段提示词是空的。")
-        files = shared + [name for name in _names(item.get("refs")) if name not in shared]
-        image_file = str(item.get("imageFile") or "").strip()
-        if image_file and image_file not in files:
-            files.append(image_file)
-        if len(files) > 9:
-            raise ValueError(f"第 {index} 段参考图超过 9 张。")
+            raise ValueError(f"第 {index} 组不是 JSON 对象。")
+        images = list(common_images)
+        for name in _collect_names(item.get("refs"), MAX_REF_IMAGES):
+            if name not in images:
+                images.append(name)
+        if str(item.get("imageFile") or "").strip():
+            name = str(item["imageFile"]).strip()
+            if name not in images:
+                images.append(name)
+        videos = list(common_videos)
+        for name in _collect_names(item.get("refVideos"), MAX_REF_VIDEOS):
+            if name not in videos:
+                videos.append(name)
+        ref_vid = item.get("referenceVideo") or {}
+        if isinstance(ref_vid, dict):
+            name = _media_name(ref_vid)
+            if name and name not in videos:
+                videos.append(name)
+        audios = list(common_audios)
+        for name in _collect_names(item.get("refAudios"), MAX_REF_AUDIOS):
+            if name not in audios:
+                audios.append(name)
+        if len(images) > MAX_REF_IMAGES:
+            raise ValueError(f"第 {index} 组参考图超过 {MAX_REF_IMAGES} 张。")
+        prompt = _merge_prompt(common_prompt, str(item.get("prompt") or ""), widget_global=global_prompt)
         continuity = bool(item.get("continuityFromPrev", item.get("continuity", False)))
         shots.append(Shot(
             index=index,
             prompt=prompt,
-            frames=_frame_count(item),
+            negative_prompt=str(item.get("negativePrompt") or "").strip(),
+            frames=_frame_count(item, fps),
             continuity=continuity and index > 1,
-            image_files=tuple(files),
+            image_files=tuple(images),
+            video_files=tuple(videos[:MAX_REF_VIDEOS]),
+            audio_files=tuple(audios[:MAX_REF_AUDIOS]),
         ))
-    return shots
+    return shots, layout
+
+
+def normalize_timeline(raw: str) -> str:
+    """Recompute starts / totalFrames without dropping unknown fields."""
+    data = json.loads(raw)
+    if isinstance(data, list):
+        data = {"version": 5, "segments": data}
+    fps = float(data.get("frameRate") or FPS)
+    _sync_totals(data, fps)
+    return json.dumps(data, ensure_ascii=False, indent=2)

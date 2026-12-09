@@ -1,0 +1,40 @@
+{
+  "1": {
+    "class_type": "MieTelaDirectorReferenceToVideo",
+    "inputs": {
+      "checkpoint": "10Eros_Max_8stepTurbo_v1.0_ref2va-native_int8_mseclip_local_HQ_tela.safetensors",
+      "text_encoder": "qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
+      "video_vae": "minimax_h3_video_vae_int8_convrot.safetensors",
+      "audio_vae": "minimax_h3_audio_vae_fp32.safetensors",
+      "task_type": "r2v — 参考主体生视频(Reference to Video)",
+      "frame_rate": 24,
+      "width": 320,
+      "height": 576,
+      "ref_max_size": 864,
+      "total_frames": 44,
+      "global_prompt": "",
+      "timeline_data": "{\"version\":5,\"frameRate\":24,\"totalFrames\":44,\"width\":320,\"height\":576,\"refMaxSize\":864,\"output\":{\"width\":320,\"height\":576,\"longEdge\":864,\"continuityEnabled\":false},\"global\":{\"commonEnabled\":false,\"prompt\":\"\"},\"segments\":[{\"prompt\":\"<Picture 1> turns head slightly.\",\"frameCount\":22,\"durationSec\":0.917,\"continuityFromPrev\":false,\"refs\":[{\"imageFile\":\"001.jpg\"}]},{\"prompt\":\"<Picture 1> looks at camera.\",\"frameCount\":22,\"durationSec\":0.917,\"continuityFromPrev\":false,\"refs\":[{\"imageFile\":\"001.jpg\"}]}],\"batchWorkspaces\":{\"r2v\":{\"segments\":[],\"globalCommon\":{}}}}",
+      "seed": 42,
+      "sampler": "euler",
+      "steps": 4,
+      "scheduler": "default",
+      "denoise": 1.0,
+      "video_shift": 6.0,
+      "audio_shift": 3.0,
+      "attention": "spark",
+      "vram_budget": "auto",
+      "custom_vram_budget": "",
+      "continuity": "关闭",
+      "continuity_frames": 22,
+      "force_single_pass": true,
+      "clear_vram_between_segments": true
+    }
+  },
+  "2": {
+    "class_type": "SaveImage",
+    "inputs": {
+      "images": ["1", 0],
+      "filename_prefix": "tela_1s_seg_test"
+    }
+  }
+}
