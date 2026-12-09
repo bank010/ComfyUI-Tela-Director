@@ -1,11 +1,7 @@
 #!/usr/bin/env python3
-"""【可选】让 Tela 节点使用 MiniMax H3 Director 原版巨大 UI，而非本插件内置导演台。
-
-默认安装 **不需要** 运行本脚本。仅当你坚持用 MiniMax 官方前端、并愿意在升级 MiniMax 后重打补丁时再执行：
+"""让 MieTelaDirector* 走 MiniMax H3 Director 导演台 UI（安装后执行一次）。
 
     python3 ComfyUI-Tela-Director/scripts/patch_minimax_timeline_for_tela.py /path/to/ComfyUI/custom_nodes
-
-注意：与内置 `js/tela_director.js` 会冲突，二选一即可。
 """
 
 from __future__ import annotations
@@ -144,7 +140,6 @@ def main() -> int:
         return 0
     path.write_text(updated, encoding="utf-8")
     print(f"patched: {path}")
-  print("warning: optional MiniMax UI patch applied — may duplicate UI with built-in tela_director.js")
     return 0
 
 
