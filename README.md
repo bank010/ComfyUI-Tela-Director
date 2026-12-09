@@ -30,6 +30,18 @@ python3 ComfyUI-Tela-Director/scripts/patch_minimax_timeline_for_tela.py "$(pwd)
 
 参考图在导演台格子里上传，无 `picture_*` 接口。
 
+## 画质与输出分辨率
+
+| 项目 | 说明 |
+|------|------|
+| 默认档位 | 导演台 **0.4 百万像素** → 9:16 约 **480×864**（H3 一采常用档，省显存） |
+| 更清晰 | 输出区把百万像素调到 **1.0** → 9:16 约 **768×1376**；显存与耗时明显上升 |
+| 预览 | 舞台预览被缩小显示，**糊不代表成片**；以节点 `report` 里 `canvas=宽×高` 为准 |
+| 快速测试 | `example_workflows/tela_*_api.json` 部分为 **320×576 / 少步数**，仅用于跑通 API |
+| 二采 | 需要官网级锐利度可再接 MiniMax **Director Refine** 做放大精修 |
+
+`timeline_data` 里 `output.width/height` 优先于节点上陈旧的 width/height，避免导演台已改分辨率但采样仍用低画布。
+
 ## 开发
 
 ```bash

@@ -172,9 +172,20 @@ def parse_timeline(
     global_common = workspace.get("globalCommon") if isinstance(workspace.get("globalCommon"), dict) else {}
     common_enabled = bool(global_block.get("commonEnabled") or global_common.get("commonEnabled"))
 
+    # 导演台 JSON 里的 output 为画布真相来源；节点 width/height 仅在时间轴未写明时作后备。
+    tl_w = output.get("width") if output.get("width") is not None else data.get("width")
+    tl_h = output.get("height") if output.get("height") is not None else data.get("height")
+
+    def _canvas(primary, fallback, default: int) -> int:
+        if primary is not None:
+            return _snap_canvas(int(primary))
+        if fallback is not None:
+            return _snap_canvas(int(fallback))
+        return _snap_canvas(default)
+
     layout = TimelineLayout(
-        width=_snap_canvas(width or output.get("width") or data.get("width") or 864),
-        height=_snap_canvas(height or output.get("height") or data.get("height") or 480),
+        width=_canvas(tl_w, width, 480),
+        height=_canvas(tl_h, height, 864),
         ref_max_size=int(ref_max_size or data.get("refMaxSize") or output.get("longEdge") or 864),
         frame_rate=fps,
         continuity_enabled=bool(output.get("continuityEnabled")),

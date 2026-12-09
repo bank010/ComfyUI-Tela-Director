@@ -95,6 +95,16 @@ class TimelineTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             parse_timeline(json.dumps({"segments": [{"prompt": "  ", "frames": 22}]}))
 
+    def test_timeline_output_resolution_overrides_stale_node_dims(self):
+        raw = json.dumps({
+            "version": 5,
+            "output": {"width": 768, "height": 1376},
+            "segments": [{"prompt": "shot", "frames": 22}],
+        })
+        _, layout = parse_timeline(raw, width=320, height=576)
+        self.assertEqual(layout.width, 768)
+        self.assertEqual(layout.height, 1376)
+
 
 if __name__ == "__main__":
     unittest.main()
