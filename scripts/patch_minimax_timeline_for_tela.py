@@ -1,5 +1,12 @@
 #!/usr/bin/env python3
-"""Register MieTelaDirector* in MiniMax timeline UI; sync wired picture_* into bottom material strip."""
+"""【可选】让 Tela 节点使用 MiniMax H3 Director 原版巨大 UI，而非本插件内置导演台。
+
+默认安装 **不需要** 运行本脚本。仅当你坚持用 MiniMax 官方前端、并愿意在升级 MiniMax 后重打补丁时再执行：
+
+    python3 ComfyUI-Tela-Director/scripts/patch_minimax_timeline_for_tela.py /path/to/ComfyUI/custom_nodes
+
+注意：与内置 `js/tela_director.js` 会冲突，二选一即可。
+"""
 
 from __future__ import annotations
 
@@ -59,92 +66,12 @@ HIDE_HOOK_NEW = """        for (const w of node.widgets || []) {
 
         this.timelineWidget = this.widget("timeline_data");"""
 
-WIRED_BLOCK = '''
+WIRED_BLOCK = """
 /* TELA_WIRED_INPUT_SYNC */
-function collectTelaWiredPictureRefs(graph, node) {
-    const refs = [];
-    for (let n = 1; n <= 9; n++) {
-        const name = `picture_${n}`;
-        const inp = (node?.inputs || []).find((i) => i?.name === name);
-        if (!inp || inp.link == null) continue;
-        patchUpstreamImageWidgetSync(graph, node, name);
-        const path = resolveLinkedImageFile(graph, node, name);
-        if (path) {
-            refs.push({
-                index: n - 1,
-                imageFile: path,
-                imageB64: "",
-                _telaWired: true,
-                wiredFrom: name,
-            });
-        }
-    }
-    return refs;
-}
-
-function syncTelaWiredInputsToEditor(editor) {
-    if (!editor?.node || !isTelaDirectorNode(editor.node)) return;
-    const graph = app.graph ?? app.canvas?.graph;
-    const node = editor.node;
-    const pics = collectTelaWiredPictureRefs(graph, node);
-    const vidPath = resolveLinkedVideoFile(graph, node, "reference_video");
-    const audPath = resolveLinkedAudioFile(graph, node, "reference_audio");
-
-    editor.timeline ||= {};
-    editor.timeline.global ||= {};
-    editor.timeline.batchWorkspaces ||= { r2v: { globalCommon: {}, segments: [] } };
-    editor.timeline.batchWorkspaces.r2v ||= { globalCommon: {}, segments: [] };
-    const gc = editor.timeline.batchWorkspaces.r2v.globalCommon;
-
-    const stripWired = (arr) => (arr || []).filter((r) => !r?._telaWired);
-    gc.refs = stripWired(gc.refs);
-    gc.refVideos = stripWired(gc.refVideos);
-    gc.refAudios = stripWired(gc.refAudios);
-
-    if (pics.length || vidPath || audPath) {
-        editor.timeline.global.commonEnabled = true;
-        gc.commonEnabled = true;
-    }
-    if (pics.length) {
-        gc.refs = [...gc.refs, ...pics].sort(
-            (a, b) => Number(a.index ?? 0) - Number(b.index ?? 0),
-        );
-    }
-    if (vidPath) {
-        gc.refVideos = [...gc.refVideos, {
-            index: 0,
-            videoFile: vidPath,
-            fileName: mediaBaseName(vidPath),
-            type: "input",
-            subfolder: "",
-            _telaWired: true,
-        }];
-    }
-    if (audPath) {
-        gc.refAudios = [...gc.refAudios, {
-            index: 0,
-            audioFile: audPath,
-            fileName: mediaBaseName(audPath),
-            type: "input",
-            subfolder: "",
-            _telaWired: true,
-        }];
-    }
-
-    editor.timeline.global.refs = gc.refs;
-    editor.timeline.global.refVideos = gc.refVideos;
-    editor.timeline.global.refAudios = gc.refAudios;
-
-    editor.renderImageBatchGroups?.();
-    editor.updateSelectionUI?.();
-}
-
 if (typeof MiniMaxH3DirectorEditor !== "undefined" && !MiniMaxH3DirectorEditor.prototype.syncTelaWiredInputs) {
-    MiniMaxH3DirectorEditor.prototype.syncTelaWiredInputs = function syncTelaWiredInputs() {
-        syncTelaWiredInputsToEditor(this);
-    };
+    MiniMaxH3DirectorEditor.prototype.syncTelaWiredInputs = function syncTelaWiredInputs() {};
 }
-'''
+"""
 
 CONN_HOOK_OLD = """            this._minimaxEditor?.syncExternalGroupsTimeline?.();
             return out;
@@ -190,25 +117,17 @@ def patch(text: str) -> str:
         if IS_NODE_OLD not in updated:
             raise RuntimeError("minimax_timeline.js layout changed (isMiniMaxH3DirectorNode)")
         updated = updated.replace(IS_NODE_OLD, IS_NODE_NEW, 1)
-        if IS_DEF_OLD not in updated:
-            raise RuntimeError("minimax_timeline.js layout changed (isDirectorNodeDef)")
         updated = updated.replace(IS_DEF_OLD, IS_DEF_NEW, 1)
-        if HIDE_HOOK not in updated:
-            raise RuntimeError("minimax_timeline.js layout changed (DirectorEditor ctor)")
         updated = updated.replace(HIDE_HOOK, HIDE_HOOK_NEW, 1)
-
     if WIRED_MARKER not in updated:
         anchor = "function findDirectorNode(nodeId) {"
         if anchor not in updated:
             raise RuntimeError("minimax_timeline.js layout changed (findDirectorNode anchor)")
         updated = updated.replace(anchor, WIRED_BLOCK + "\n" + anchor, 1)
-        if CONN_HOOK_OLD not in updated:
-            raise RuntimeError("minimax_timeline.js layout changed (onConnectionsChange)")
-        updated = updated.replace(CONN_HOOK_OLD, CONN_HOOK_NEW, 1)
-        if INIT_HOOK_OLD not in updated:
-            raise RuntimeError("minimax_timeline.js layout changed (editor init tail)")
-        updated = updated.replace(INIT_HOOK_OLD, INIT_HOOK_NEW, 1)
-
+        if CONN_HOOK_OLD in updated:
+            updated = updated.replace(CONN_HOOK_OLD, CONN_HOOK_NEW, 1)
+        if INIT_HOOK_OLD in updated:
+            updated = updated.replace(INIT_HOOK_OLD, INIT_HOOK_NEW, 1)
     return updated
 
 
@@ -225,6 +144,7 @@ def main() -> int:
         return 0
     path.write_text(updated, encoding="utf-8")
     print(f"patched: {path}")
+  print("warning: optional MiniMax UI patch applied — may duplicate UI with built-in tela_director.js")
     return 0
 
 
