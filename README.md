@@ -51,7 +51,7 @@
 | 扩散 / Ref2VA checkpoint | `models/diffusion_models/` | 含 **`_tela`** 或 **`ref2va`** 的 Ref2VA 权重 |
 | 文本编码器 | `models/text_encoders/` | **`qwen3vl_32b_minimax_h3_int8_convrot`** 或 **`minimax_h3`** |
 | 视频 VAE | `models/vae/` | **`minimax_h3_video_vae_int8_convrot`** 或 **`minimax_h3_video_vae_fp16`**（fp16 通常略更清晰） |
-| 音频 VAE | `models/vae/` | **`minimax_h3_audio_vae_fp32`** 或 **`audio_vae`** |
+| 音频 VAE（**必填**） | `models/vae/` | **`minimax_h3_audio_vae_fp32.safetensors`**（与 Tela Ref2VA Sampler 同一项；无则 r2v 无法正常出音轨） |
 
 具体下载方式见 [ComfyUI MiniMax H3 文档](https://docs.comfy.org/tutorials/video/minimax/minimax-h3) 与 MiniMax / Comfy 官方工作流。  
 **Mie-Tela** 安装完成后，用节点 **「Tela Check Runtime 🐑」** 检查 CUDA 与 Tela 包是否就绪（不代替模型是否齐全）。
@@ -196,6 +196,7 @@ git pull
 | `timeline_data` | 导演台序列化的 JSON（v5）；**`output.width/height` 优先于** 节点上陈旧的 width/height |
 | `continuity` | **关闭** = 每段独立；多段衔接用「上一段末帧」或「上一段尾部引导」 |
 | `clear_vram_between_segments` | 多段时建议 **开启** |
+| `audio_vae` / `start_from` | 与 **Tela Ref2VA Sampler** 一致；多段一采保持 **`empty latent`** |
 | `steps` / `denoise` / `sampler` | 与 Mie-Tela 单段采样一致；快跑可用 4 步，常规定 **8** 步起 |
 | `report` 输出 | 跑完后查看 `canvas=宽×高`，那是真实采样分辨率 |
 

@@ -35,14 +35,14 @@ def _listed(kind: str) -> list[str]:
         return []
 
 
-def _combo(kind: str, preferred: tuple[str, ...]):
+def _combo(kind: str, preferred: tuple[str, ...], **options):
     names = _listed(kind) or [MISSING]
     default = names[0]
     for needle in preferred:
         for name in names:
             if needle in name.lower():
-                return (names, {"default": name})
-    return (names, {"default": default})
+                return (names, {"default": name, **options})
+    return (names, {"default": default, **options})
 
 
 def _find_sample_h3():
@@ -236,7 +236,21 @@ class TelaDirector:
                 "video_vae": _combo("vae", (
                     "minimax_h3_video_vae_int8_convrot", "minimax_h3_video_vae_fp16",
                 )),
-                "audio_vae": _combo("vae", ("minimax_h3_audio_vae_fp32", "audio_vae")),
+                "audio_vae": _combo(
+                    "vae",
+                    ("minimax_h3_audio_vae_fp32", "audio_vae"),
+                    tooltip="H3 音频 VAE；r2v 参考编码与成片音频都需要（同 Tela Ref2VA Sampler）。",
+                ),
+                "start_from": (
+                    (["empty latent", "input latent"],),
+                    {
+                        "default": "empty latent",
+                        "tooltip": (
+                            "多段一采请保持 empty latent。"
+                            "input latent 为单段 latent 精修；导演台多段请用 Tela Ref2VA Sampler 或 Director Refine。"
+                        ),
+                    },
+                ),
                 "task_type": (
                     ("r2v — 参考主体生视频(Reference to Video)",),
                     {"default": "r2v — 参考主体生视频(Reference to Video)"},
@@ -286,6 +300,15 @@ class TelaDirector:
 
         if kwargs["checkpoint"] == MISSING:
             raise ValueError("请选择 Tela checkpoint。")
+        if kwargs.get("start_from") != "empty latent":
+            raise ValueError(
+                "Tela Director 多段 r2v 仅支持 start_from = empty latent。"
+                "若要从 input latent 精修，请使用 Tela Ref2VA Sampler 或 MiniMax Director Refine。"
+            )
+        if kwargs.get("audio_vae") in (None, "", MISSING):
+            raise ValueError(
+                "请选择 audio_vae（例如 minimax_h3_audio_vae_fp32.safetensors），放到 ComfyUI/models/vae/。"
+            )
         raw = (kwargs.get("timeline_data") or kwargs.get("segments") or "").strip()
         shots, layout = parse_timeline(
             raw,
@@ -343,7 +366,7 @@ class TelaDirector:
                 }
             result = sample_h3(
                 samples=_empty_latent(width, height, shot.frames),
-                start_from="empty latent",
+                start_from=kwargs["start_from"],
                 model_type="Ref2VA",
                 checkpoint=kwargs["checkpoint"],
                 prompt=prompt,
