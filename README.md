@@ -23,7 +23,8 @@
 |------|------|
 | `director_node.py` / `plan.py` | 后端节点与 `timeline_data` v5 解析 |
 | `js/tela_director.js` | 仅删旧 `picture_*` 接口；**不**画导演台 |
-| `scripts/patch_minimax_timeline_for_tela.py` | **必跑**：把 Tela 节点注册进 MiniMax 导演台 UI |
+| `minimax_ui_patch.py` | ComfyUI **启动时自动**把 Tela 注册进 MiniMax 导演台 UI |
+| `scripts/patch_minimax_timeline_for_tela.py` | 手动挂接（调试用；正常不必执行） |
 | `example_workflows/*.json` | API 示例（部分为低分辨率快跑通用） |
 | `scripts/run_api_test_*.py` | 服务器 API 联调脚本（可选） |
 | `tests/` | 单元测试 |
@@ -102,23 +103,27 @@ pip install -r ComfyUI_MiniMaxH3_Director/requirements.txt
 
 将 H3 / Ref2VA / VAE / 文本编码器放到上表对应 `models/` 子目录。
 
-### 5. **必须执行** MiniMax 补丁（挂导演台 UI）
+### 5. MiniMax 导演台挂接（无需手跑命令）
 
-导演台 JavaScript 在 **MiniMax 插件**里；补丁让 `MieTelaDirector*` 与 `MiniMaxH3Director` 共用同一套界面。
+导演台前端在 **ComfyUI_MiniMaxH3_Director** 的 `minimax_timeline.js` 里（约 1 万行，逻辑在模块闭包内）。  
+要让 **Tela 节点**也能用这套 UI，需要让 MiniMax 把 `MieTelaDirector*` 当成导演节点——**没法只靠本插件再写一份完整导演台**（你已明确不要简化叠层 UI）。
 
-```bash
-cd ComfyUI/custom_nodes
-python3 ComfyUI-Tela-Director/scripts/patch_minimax_timeline_for_tela.py "$(pwd)"
-```
+因此仍会在 MiniMax 的 `minimax_timeline.js` 里写入一小段桥接标记（`TELA_DIRECTOR_NODE_BRIDGE`），但：
 
-成功时会提示 patched 或 `already fully patched`。  
-可自检 MiniMax 文件里是否含有标记 `TELA_DIRECTOR_NODE_BRIDGE`：
+- **不用你再执行 `python3 patch_….py`**
+- **每次 ComfyUI 加载本插件时自动检查并挂接**（幂等；已挂接则跳过）
+- **升级 MiniMax 后**：下次启动 ComfyUI 会自动重新挂接
+
+启动日志里若出现 `MiniMax 导演台已自动挂接 Tela 节点`，即表示成功。  
+可选自检：
 
 ```bash
 grep -c TELA_DIRECTOR_NODE_BRIDGE \
-  ComfyUI_MiniMaxH3_Director/web/js/minimax_timeline.js
-# 期望输出 1
+  ComfyUI/custom_nodes/ComfyUI_MiniMaxH3_Director/web/js/minimax_timeline.js
+# 期望 ≥ 1
 ```
+
+若未来 **AIMixer 官方合并** Tela 节点支持，本插件检测到已有 `isTelaDirectorNode` 时会跳过写入。
 
 ### 6. 重启与浏览器
 
@@ -152,14 +157,14 @@ Tela Director (images, fps, audio)
 
 ---
 
-## 五、补丁说明（必读）
+## 五、导演台挂接说明（必读）
 
 | 问题 | 答案 |
 |------|------|
-| 能不能不跑 patch？ | **不能**。不 patch 则 Tela 节点通常只有普通 widgets / 空白 `timeline_data`，**没有**完整导演台。 |
-| 只跑一次吗？ | 每个环境 **至少跑一次**。之后 **升级或重新 clone `ComfyUI_MiniMaxH3_Director`** 会覆盖 `minimax_timeline.js`，需 **再跑一次** patch。 |
-| 升级 **ComfyUI-Tela-Director** 要重跑吗？ | **一般不用**，除非 README 或 release 写明要重跑。 |
-| 没 UI 怎么办？ | 确认已装 MiniMax 插件 → 跑 patch → 重启 ComfyUI → 硬刷新 → **删掉节点重新拖一个**；F12 看是否有 `[Tela Director] 未加载 MiniMax 导演台 UI`。 |
+| 能否 **完全不碰** MiniMax 的文件？ | **目前不能**。导演台 UI 在 MiniMax 的闭包 JS 里，不挂接就认不出 Tela 节点。长期方案是向 [AIMixer/ComfyUI_MiniMaxH3_Director](https://github.com/AIMixer/ComfyUI_MiniMaxH3_Director) **上游合并**官方支持。 |
+| 还要手动跑 patch 脚本吗？ | **不用**。`git pull` 本插件后 **重启 ComfyUI** 即可；`__init__.py` 会自动挂接。 |
+| 升级 MiniMax 后要做什么？ | **重启 ComfyUI**（自动重新挂接）。不必记命令。 |
+| 没 UI 怎么办？ | 确认已装 MiniMax → **重启 ComfyUI** → 硬刷新 → **删掉节点重拖**；看启动日志与 F12 是否 `[Tela Director] 未加载 MiniMax 导演台 UI`。仍失败时可手动：`python3 ComfyUI-Tela-Director/scripts/patch_minimax_timeline_for_tela.py "$(pwd)"`。 |
 
 ---
 
@@ -176,14 +181,10 @@ cd ../ComfyUI-Mie-Tela
 git pull
 # 若 Mie-Tela 要求，重新运行其 install.py
 
-cd ..
-# 若本次更新过 MiniMax 导演台，务必：
-python3 ComfyUI-Tela-Director/scripts/patch_minimax_timeline_for_tela.py "$(pwd)"
-
-# 重启 ComfyUI + 浏览器硬刷新
+# 重启 ComfyUI（会自动重新挂接 MiniMax 导演台）+ 浏览器硬刷新
 ```
 
-云服务器若 `git pull` 因权限失败，可用本机 `rsync` / `scp` 同步 `ComfyUI-Tela-Director` 目录，**MiniMax 有更新时同样要执行 patch**。
+云服务器若 `git pull` 因权限失败，可用本机 `rsync` / `scp` 同步 `ComfyUI-Tela-Director` 目录，**重启 ComfyUI** 即可。
 
 ---
 
@@ -239,7 +240,7 @@ ComfyUI (≥0.30, 官方 H3 模型目录)
     ├── ComfyUI_MiniMaxH3_Director → minimax_timeline.js 导演台 UI + 媒体 IO
     └── ComfyUI-Tela-Director     → 解析 timeline，逐段调 Tela；js 仅桥接清理
               ↑
-    patch_minimax_timeline_for_tela.py  （改 MiniMax JS，注册 Tela 节点类名）
+    minimax_ui_patch（启动时自动，注册 Tela 节点类名）
 ```
 
 ---

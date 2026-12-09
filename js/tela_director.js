@@ -20,9 +20,8 @@ function warnIfNoMiniMaxUi(node) {
     setTimeout(() => {
         if (node._minimaxEditor || node._minimaxDomWidget) return;
         console.warn(
-            "[Tela Director] 未加载 MiniMax 导演台 UI。请安装 ComfyUI_MiniMaxH3_Director，并执行：\n"
-            + "  python3 ComfyUI-Tela-Director/scripts/patch_minimax_timeline_for_tela.py <custom_nodes路径>\n"
-            + "然后硬刷新浏览器。",
+            "[Tela Director] 未加载 MiniMax 导演台 UI。请确认已安装 ComfyUI_MiniMaxH3_Director，"
+            + "重启 ComfyUI（本插件会在启动时自动挂接导演台），再硬刷新浏览器。",
         );
     }, 800);
 }
