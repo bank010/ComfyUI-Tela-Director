@@ -1,0 +1,15 @@
+[project]
+name = "comfyui-tela-director"
+version = "0.1.0"
+description = "Multi-segment MiniMax H3 director that samples every shot through Tela accelerated inference"
+readme = "README.md"
+license = { text = "Apache-2.0" }
+requires-python = ">=3.10"
+
+[project.urls]
+Repository = "https://github.com/bank010/ComfyUI-Tela-Director"
+
+[tool.comfy]
+PublisherId = "bank010"
+DisplayName = "ComfyUI Tela Director"
+Icon = ""
