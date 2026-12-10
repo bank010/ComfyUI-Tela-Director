@@ -72,6 +72,16 @@ function normalizeTelaDirectorSampleWidgets(node) {
 }
 globalThis.normalizeTelaDirectorSampleWidgets = normalizeTelaDirectorSampleWidgets;
 
+function stripLegacyTelaDirectorInputs(node) {
+    if (!isTelaDirectorNode(node) || node._telaLegacyInputsStripped) return;
+    node._telaLegacyInputsStripped = true;
+  const names = new Set(["reference_video", "reference_audio"]);
+  for (let n = 1; n <= 9; n++) names.add(`picture_${n}`);
+    for (let i = (node.inputs || []).length - 1; i >= 0; i--) {
+      if (names.has(node.inputs[i]?.name)) node.removeInput(i);
+    }
+}
+
 function telaSegmentHasR2vThumb(editor, seg) {
     if (!seg) return false;
     const refs = [...(seg.refs || [])];
@@ -101,11 +111,7 @@ MiniMaxH3DirectorEditor.prototype.syncTelaDirectorR2vUi = function syncTelaDirec
     try {
     normalizeTelaDirectorSampleWidgets(this.node);
     const R2V_LABEL = "r2v — 参考主体生视频(Reference to Video)";
-    if (this.taskTypeWidget) {
-        const prev = this.taskTypeWidget.value;
-        telaAssignWidget(this.taskTypeWidget, R2V_LABEL);
-        if (prev !== R2V_LABEL) this.taskTypeWidget.callback?.(R2V_LABEL);
-    }
+    if (this.taskTypeWidget) telaAssignWidget(this.taskTypeWidget, R2V_LABEL);
     if (this.globalTask) this.globalTask.value = "r2v";
     const fpsW = this.frameRateWidget;
     const fps = parseFloat(fpsW?.value || this.timeline?.frameRate || 24);
@@ -177,11 +183,16 @@ if (!MiniMaxH3DirectorEditor.prototype._telaR2vDrawPatched) {
 if (!initDirectorEditor._telaDirectorWrapped) {
     const _telaOrigInitDirectorEditor = initDirectorEditor;
     initDirectorEditor = function initDirectorEditorTelaWrap(node) {
-        if (isTelaDirectorNode(node)) normalizeTelaDirectorSampleWidgets(node);
+        if (isTelaDirectorNode(node)) {
+            stripLegacyTelaDirectorInputs(node);
+            normalizeTelaDirectorSampleWidgets(node);
+        }
         const editor = _telaOrigInitDirectorEditor(node);
-        if (editor && isTelaDirectorNode(node) && !editor._telaR2vInitScheduled) {
-            editor._telaR2vInitScheduled = true;
-            queueMicrotask(() => editor.syncTelaDirectorR2vUi?.({ scrollToBatch: true }));
+        if (editor && isTelaDirectorNode(node)) {
+            queueMicrotask(() => editor.syncTelaDirectorR2vUi?.({
+                scrollToBatch: !editor._telaR2vLayoutSynced,
+            }));
+            editor._telaR2vLayoutSynced = true;
         }
         return editor;
     };
@@ -231,10 +242,7 @@ HIDE_HOOK_NEW = """        for (const w of node.widgets || []) {
             }
             const tt = this.widget("task_type");
             const r2vLabel = "r2v — 参考主体生视频(Reference to Video)";
-            if (tt && (!tt.value || tt.value === "r2v")) {
-                tt.value = r2vLabel;
-                tt.callback?.(tt.value);
-            }
+            if (tt && !tt.value) tt.value = r2vLabel;
         }
 
         this.timelineWidget = this.widget("timeline_data");"""
@@ -271,6 +279,23 @@ INIT_HOOK_NEW = """        this.syncExternalGroupsTimeline();
     }
 
     _inputLinkConnected(name) {"""
+
+CONFIGURE_HOOK_OLD = """                ed.scheduleSettleRender?.();
+            }, 80);
+            return out;
+        };
+    },
+});"""
+
+CONFIGURE_HOOK_NEW = """                ed.scheduleSettleRender?.();
+                if (isTelaDirectorNode(this)) {
+                    ed.syncTelaDirectorR2vUi?.({ scrollToBatch: false });
+                }
+            }, 80);
+            return out;
+        };
+    },
+});"""
 
 
 def default_custom_nodes_dir() -> Path:
@@ -311,10 +336,12 @@ def patch_text(text: str) -> str:
             updated = updated.replace(INIT_HOOK_OLD, INIT_HOOK_NEW, 1)
     if R2V_MARKER not in updated:
         updated = updated.replace(anchor, R2V_BLOCK + "\n" + anchor, 1)
-    elif "_telaSyncingR2vUi" not in updated or "initDirectorEditor._telaDirectorWrapped" not in updated:
+    if CONFIGURE_HOOK_OLD in updated and "ed.syncTelaDirectorR2vUi?.({ scrollToBatch: false })" not in updated:
+        updated = updated.replace(CONFIGURE_HOOK_OLD, CONFIGURE_HOOK_NEW, 1)
+    if R2V_MARKER in updated and "stripLegacyTelaDirectorInputs" not in updated:
         updated = re.sub(
-            r"/\* TELA_R2V_UI_SYNC \*/.*?return editor;\n};",
-            R2V_BLOCK.strip(),
+            r"/\* TELA_R2V_UI_SYNC \*/.*?initDirectorEditor\._telaDirectorWrapped = true;\n}",
+            R2V_BLOCK.strip().rstrip(";") + "\n}",
             updated,
             count=1,
             flags=re.DOTALL,
