@@ -272,7 +272,7 @@ class TelaDirector:
                     {"default": "r2v — 参考主体生视频(Reference to Video)"},
                 ),
                 "global_prompt": ("STRING", {"default": "", "multiline": True}),
-                # 与 MiniMax 导演节点同序，避免挂接导演台 UI 后采样控件错位 / NaN
+                # 与 AIMixer MiniMaxH3Director 相同：BDGROUP 由导演台脚本注册成分组标题，时间轴/素材组由同一脚本挂上
                 "bd_grp_sample": ("BDGROUP", {"default": "采样设置"}),
                 "cfg": (
                     "FLOAT",
@@ -297,9 +297,6 @@ class TelaDirector:
                 "ref_max_size": ("INT", {"default": 864, "min": 32, "max": 8192, "step": 32}),
                 "total_frames": ("INT", {"default": 124, "min": MIN_TAIL_FRAMES, "max": 100000}),
                 "timeline_data": ("STRING", {"default": "", "multiline": True}),
-                "continuity": (CONTINUITY_CHOICES, {"default": "上一段末帧"}),
-                "continuity_frames": ("INT", {"default": 22, "min": 22, "max": 362, "step": 17}),
-                "force_single_pass": ("BOOLEAN", {"default": False}),
             },
             "optional": {
                 "bd_grp_advanced": ("BDGROUP", {"default": "高级采样"}),
@@ -314,13 +311,9 @@ class TelaDirector:
                 "custom_vram_budget": ("STRING", {"default": ""}),
                 "bd_grp_perf": ("BDGROUP", {"default": "性能"}),
                 "clear_vram_between_segments": ("BOOLEAN", {"default": True}),
-                "export_source_images": (
-                    "BOOLEAN",
-                    {
-                        "default": False,
-                        "tooltip": "与 MiniMax 导演台布局对齐；Tela Director 不输出 source_images。",
-                    },
-                ),
+                "continuity": (CONTINUITY_CHOICES, {"default": "上一段末帧"}),
+                "continuity_frames": ("INT", {"default": 22, "min": 22, "max": 362, "step": 17}),
+                "force_single_pass": ("BOOLEAN", {"default": False}),
                 "lora_stack": ("MIE_TELA_LORA_STACK",),
                 "sigmas": ("SIGMAS",),
                 "segments": ("STRING", {"default": "", "multiline": True}),
@@ -356,8 +349,14 @@ class TelaDirector:
             frame_rate=float(kwargs["frame_rate"]),
         )
         width, height = layout.width, layout.height
-        continuity = _effective_continuity(layout, CONTINUITY_KEYS.get(kwargs["continuity"], "off"))
-        overlap = max(MIN_TAIL_FRAMES, validate_overlap(int(kwargs["continuity_frames"]), layout))
+        continuity = _effective_continuity(
+            layout,
+            CONTINUITY_KEYS.get(kwargs.get("continuity") or "上一段末帧", "off"),
+        )
+        overlap = max(
+            MIN_TAIL_FRAMES,
+            validate_overlap(int(kwargs.get("continuity_frames") or 22), layout),
+        )
 
         sample_h3 = _find_sample_h3()
         sampler = kwargs.get("sampler") or "euler"
@@ -395,7 +394,7 @@ class TelaDirector:
                 elif guide is None:
                     guide = _tail_video(previous, overlap, layout.frame_rate)
                     used = "上一段尾部引导"
-            single_pass = bool(kwargs["force_single_pass"])
+            single_pass = bool(kwargs.get("force_single_pass"))
             if sampler == "res_multistep" and guide is not None and not single_pass:
                 single_pass = True
             reference_images = None
