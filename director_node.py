@@ -258,7 +258,7 @@ class TelaDirector:
                     tooltip="H3 音频 VAE；r2v 参考编码与成片音频都需要（同 Tela Ref2VA Sampler）。",
                 ),
                 "start_from": (
-                    (["empty latent", "input latent"],),
+                    ["empty latent", "input latent"],
                     {
                         "default": "empty latent",
                         "tooltip": (
@@ -268,7 +268,7 @@ class TelaDirector:
                     },
                 ),
                 "task_type": (
-                    ("r2v — 参考主体生视频(Reference to Video)",),
+                    ["r2v — 参考主体生视频(Reference to Video)"],
                     {"default": "r2v — 参考主体生视频(Reference to Video)"},
                 ),
                 "global_prompt": ("STRING", {"default": "", "multiline": True}),
