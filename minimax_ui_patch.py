@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from pathlib import Path
 
 log = logging.getLogger("ComfyUI-Tela-Director")
@@ -13,14 +14,107 @@ R2V_MARKER = "/* TELA_R2V_UI_SYNC */"
 
 R2V_BLOCK = """
 /* TELA_R2V_UI_SYNC */
+function normalizeTelaDirectorSampleWidgets(node) {
+    if (!isTelaDirectorNode(node)) return;
+    const intDefaults = { seed: 7, steps: 8, continuity_frames: 22 };
+    const floatDefaults = {
+        cfg: 1.0,
+        frame_rate: 24,
+        denoise: 1.0,
+        video_shift: 6.0,
+        audio_shift: 3.0,
+    };
+    const comboDefaults = {
+        sampler: "euler",
+        scheduler: "default",
+        attention: "spark",
+        vram_budget: "auto",
+    };
+    const isBad = (v) => v === undefined || v === null || v === ""
+        || (typeof v === "number" && Number.isNaN(v));
+    for (const w of node.widgets || []) {
+        const name = w.name;
+        if (isBad(w.value)) {
+            if (name in intDefaults) {
+                w.value = intDefaults[name];
+                w.callback?.(w.value);
+            } else if (name in floatDefaults) {
+                w.value = floatDefaults[name];
+                w.callback?.(w.value);
+            } else if (name in comboDefaults) {
+                w.value = comboDefaults[name];
+                w.callback?.(w.value);
+            }
+        } else if (name === "sampler" && typeof w.value === "number") {
+            w.value = comboDefaults.sampler;
+            w.callback?.(w.value);
+        } else if (name === "steps" && typeof w.value !== "number") {
+            const n = parseInt(String(w.value), 10);
+            w.value = Number.isFinite(n) ? n : intDefaults.steps;
+            w.callback?.(w.value);
+        } else if (name === "seed" && typeof w.value !== "number") {
+            const n = parseInt(String(w.value), 10);
+            w.value = Number.isFinite(n) ? n : intDefaults.seed;
+            w.callback?.(w.value);
+        } else if (name === "denoise" && typeof w.value === "number" && w.value > 1.0) {
+            w.value = floatDefaults.denoise;
+            w.callback?.(w.value);
+        }
+    }
+    const seedW = node.widgets?.find((w) => w.name === "seed");
+    if (seedW?.linkedWidgets) {
+        for (const lw of seedW.linkedWidgets) {
+            if (!isBad(lw.value)) continue;
+            const opts = lw.options?.values || lw.options?.enum;
+            lw.value = opts?.[0] ?? "randomize";
+            lw.callback?.(lw.value);
+        }
+    }
+    node.setDirtyCanvas?.(true, true);
+}
+globalThis.normalizeTelaDirectorSampleWidgets = normalizeTelaDirectorSampleWidgets;
+
+function telaSegmentHasR2vThumb(editor, seg) {
+    if (!seg) return false;
+    const refs = [...(seg.refs || [])];
+    const common = listCommonImageRefs?.(editor) || [];
+    const img = refs.find((r) => r?.imageFile)?.imageFile
+        || common.find((r) => r?.imageFile)?.imageFile;
+    if (img) return true;
+    if (seg.previewB64 || (Array.isArray(seg.previewFrames) && seg.previewFrames.length)) return true;
+    return [...(seg.refVideos || [])].some((r) => (
+        r?.videoFile || r?.previewImageFile || r?.previewImageUrl || r?.linked
+    ));
+}
+
+MiniMaxH3DirectorEditor.prototype.scrollTelaBatchCardIntoView = function scrollTelaBatchCardIntoView() {
+    if (!isTelaDirectorNode(this.node) || !this.isR2vBatch?.()) return;
+    this.batchPanel?.classList.remove("hidden");
+    this.root?.classList.add("bd-batch-fill");
+    const idx = Number(this.selectedIndex ?? 0);
+    const card = this.batchList?.querySelector(`.bd-batch-card[data-batch-index="${idx}"]`)
+        || this.batchList?.querySelector(".bd-batch-card");
+    card?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+};
+
 MiniMaxH3DirectorEditor.prototype.syncTelaDirectorR2vUi = function syncTelaDirectorR2vUi() {
     if (!isTelaDirectorNode(this.node)) return;
+    normalizeTelaDirectorSampleWidgets(this.node);
     const R2V_LABEL = "r2v — 参考主体生视频(Reference to Video)";
     if (this.taskTypeWidget) {
         this.taskTypeWidget.value = R2V_LABEL;
         this.taskTypeWidget.callback?.(R2V_LABEL);
     }
     if (this.globalTask) this.globalTask.value = "r2v";
+    const fpsW = this.frameRateWidget;
+    const fps = parseFloat(fpsW?.value || this.timeline?.frameRate || 24);
+    if (!Number.isFinite(fps) || fps > 60 || fps < 8) {
+        if (fpsW) {
+            fpsW.value = 24;
+            fpsW.callback?.(24);
+        }
+        if (this.timeline) this.timeline.frameRate = 24;
+    }
     this.timeline ||= {};
     this.timeline.global ||= {
         refs: [], refVideos: [], refAudios: [],
@@ -41,10 +135,44 @@ MiniMaxH3DirectorEditor.prototype.syncTelaDirectorR2vUi = function syncTelaDirec
     if (this.usesR2vCommonPanel?.()) this.renderR2vCommonVideoSlots?.();
     this.scheduleTimelineSync?.();
     this.updateDomWidgetHeight?.();
+    this.scrollTelaBatchCardIntoView?.();
 };
+
+if (!MiniMaxH3DirectorEditor.prototype._telaR2vDrawPatched) {
+    MiniMaxH3DirectorEditor.prototype._telaR2vDrawPatched = true;
+    const _telaOrigDrawSegThumb = MiniMaxH3DirectorEditor.prototype.drawSegmentThumbnails;
+    MiniMaxH3DirectorEditor.prototype.drawSegmentThumbnails = function telaDrawSegmentThumbnails(
+        ctx, seg, startX, pxWidth, y0, h, index,
+    ) {
+        _telaOrigDrawSegThumb.call(this, ctx, seg, startX, pxWidth, y0, h, index);
+        if (!isTelaDirectorNode(this.node) || !this.isR2vBatch?.() || telaSegmentHasR2vThumb(this, seg)) {
+            return;
+        }
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(startX + 2, y0 + 4, pxWidth - 4, h - 8);
+        ctx.clip();
+        ctx.fillStyle = "rgba(0,0,0,.55)";
+        ctx.fillRect(startX + 2, y0 + h * 0.55, pxWidth - 4, h * 0.4);
+        ctx.fillStyle = "#9ad4b0";
+        ctx.font = "11px sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText("↓ 请在下方「素材组」上传图/视频/音频", startX + pxWidth / 2, y0 + h * 0.72);
+        ctx.restore();
+    };
+
+    const _telaOrigMouseDown = MiniMaxH3DirectorEditor.prototype.onMouseDown;
+    MiniMaxH3DirectorEditor.prototype.onMouseDown = function telaOnMouseDown(e) {
+        _telaOrigMouseDown.call(this, e);
+        if (!isTelaDirectorNode(this.node) || !this.isR2vBatch?.()) return;
+        queueMicrotask(() => this.scrollTelaBatchCardIntoView?.());
+    };
+}
 
 const _telaWrapInitDirectorEditor = initDirectorEditor;
 initDirectorEditor = function initDirectorEditorTelaWrap(node) {
+    if (isTelaDirectorNode(node)) normalizeTelaDirectorSampleWidgets(node);
     const editor = _telaWrapInitDirectorEditor(node);
     if (editor && isTelaDirectorNode(node)) {
         queueMicrotask(() => editor.syncTelaDirectorR2vUi());
@@ -176,6 +304,14 @@ def patch_text(text: str) -> str:
             updated = updated.replace(INIT_HOOK_OLD, INIT_HOOK_NEW, 1)
     if R2V_MARKER not in updated:
         updated = updated.replace(anchor, R2V_BLOCK + "\n" + anchor, 1)
+    elif "normalizeTelaDirectorSampleWidgets" not in updated:
+        updated = re.sub(
+            r"/\* TELA_R2V_UI_SYNC \*/.*?return editor;\n};",
+            R2V_BLOCK.strip(),
+            updated,
+            count=1,
+            flags=re.DOTALL,
+        )
     return updated
 
 
@@ -186,8 +322,6 @@ def apply_minimax_ui_patch(custom_nodes: Path | None = None) -> str:
     if path is None:
         return "missing_minimax"
     original = path.read_text(encoding="utf-8")
-    if MARKER in original and WIRED_MARKER in original and R2V_MARKER in original:
-        return "already"
     try:
         updated = patch_text(original)
     except RuntimeError as exc:

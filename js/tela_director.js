@@ -8,6 +8,50 @@ const REMOVED_INPUTS = new Set([
     "reference_audio",
 ]);
 
+const SAMPLE_DEFAULTS = {
+    int: { seed: 7, steps: 8, continuity_frames: 22 },
+    float: { cfg: 1.0, frame_rate: 24, denoise: 1.0, video_shift: 6.0, audio_shift: 3.0 },
+    combo: { sampler: "euler", scheduler: "default", attention: "spark", vram_budget: "auto" },
+};
+
+function isBadWidgetValue(v) {
+    return v === undefined || v === null || v === ""
+        || (typeof v === "number" && Number.isNaN(v));
+}
+
+function sanitizeTelaDirectorWidgets(node) {
+    if (!NODE_TYPES.has(node?.comfyClass || node?.type)) return;
+    for (const w of node.widgets || []) {
+        const name = w.name;
+        if (isBadWidgetValue(w.value)) {
+            if (name in SAMPLE_DEFAULTS.int) {
+                w.value = SAMPLE_DEFAULTS.int[name];
+                w.callback?.(w.value);
+            } else if (name in SAMPLE_DEFAULTS.float) {
+                w.value = SAMPLE_DEFAULTS.float[name];
+                w.callback?.(w.value);
+            } else if (name in SAMPLE_DEFAULTS.combo) {
+                w.value = SAMPLE_DEFAULTS.combo[name];
+                w.callback?.(w.value);
+            }
+        } else if (name === "sampler" && typeof w.value === "number") {
+            w.value = SAMPLE_DEFAULTS.combo.sampler;
+            w.callback?.(w.value);
+        } else if (name === "denoise" && typeof w.value === "number" && w.value > 1.0) {
+            w.value = SAMPLE_DEFAULTS.float.denoise;
+            w.callback?.(w.value);
+        }
+    }
+    const seedW = node.widgets?.find((w) => w.name === "seed");
+    for (const lw of seedW?.linkedWidgets || []) {
+        if (!isBadWidgetValue(lw.value)) continue;
+        const opts = lw.options?.values || lw.options?.enum;
+        lw.value = opts?.[0] ?? "randomize";
+        lw.callback?.(lw.value);
+    }
+    node.setDirtyCanvas?.(true, true);
+}
+
 function stripLegacyInputs(node) {
     if (!node?.inputs?.length) return;
     for (let i = node.inputs.length - 1; i >= 0; i--) {
@@ -25,6 +69,7 @@ function refreshTelaR2vDirector(node) {
 }
 
 function scheduleTelaDirectorRefresh(node) {
+    sanitizeTelaDirectorWidgets(node);
     let tries = 0;
     const tick = () => {
         tries += 1;
@@ -37,6 +82,7 @@ function scheduleTelaDirectorRefresh(node) {
 
 function warnIfNoMiniMaxUi(node) {
     setTimeout(() => {
+        sanitizeTelaDirectorWidgets(node);
         if (node._minimaxEditor || node._minimaxDomWidget) {
             scheduleTelaDirectorRefresh(node);
             return;
@@ -60,6 +106,7 @@ app.registerExtension({
         nodeType.prototype.onNodeCreated = function onNodeCreated() {
             const result = onCreated?.apply(this, arguments);
             stripLegacyInputs(this);
+            sanitizeTelaDirectorWidgets(this);
             scheduleTelaDirectorRefresh(this);
             warnIfNoMiniMaxUi(this);
             return result;
@@ -67,13 +114,21 @@ app.registerExtension({
         const onSelected = nodeType.prototype.onSelected;
         nodeType.prototype.onSelected = function onSelected() {
             const result = onSelected?.apply(this, arguments);
+            sanitizeTelaDirectorWidgets(this);
             refreshTelaR2vDirector(this);
+            return result;
+        };
+        const onConfigure = nodeType.prototype.onConfigure;
+        nodeType.prototype.onConfigure = function onConfigure() {
+            const result = onConfigure?.apply(this, arguments);
+            queueMicrotask(() => sanitizeTelaDirectorWidgets(this));
             return result;
         };
     },
     async loadedGraphNode(node) {
         if (!NODE_TYPES.has(node.comfyClass || node.type)) return;
         stripLegacyInputs(node);
+        sanitizeTelaDirectorWidgets(node);
         scheduleTelaDirectorRefresh(node);
         warnIfNoMiniMaxUi(node);
     },

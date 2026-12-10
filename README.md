@@ -141,7 +141,13 @@ grep -c TELA_DIRECTOR_NODE_BRIDGE \
 
 应看到 **一整块 MiniMax 导演台**（公共参数、素材 1 卡片、时间轴刻度、预览），**不应**再出现本插件早期的「内置简化导演台」顶栏。
 
-参考图、参考视频、参考音频在 **导演台格子**里上传（写入 `timeline_data`），不要找 `picture_1`…`picture_9` 接口。
+**图 / 视频 / 音频上传位置（与 [AIMixer 官方 r2v](https://github.com/AIMixer/ComfyUI_MiniMaxH3_Director) 一致）：**
+
+1. **向下滚动**导演台，找到 **「素材 1」素材组卡片**（标题旁有 **参考图片 / 参考视频 / 参考音频** 分区，格子上写「点击选择/上传」）。
+2. 可选：先展开上方 **「公共参数」** 并勾选 **公共启用**，把全片共用的图/视频/音频放在公共区；各素材组可再追加本段独有素材。
+3. 上方 **时间轴绿色条** 只用于 **预览、选段、拖拽时长**；空段会提示「请在下方素材组上传」，**不要**在时间轴条上找主上传入口。
+
+不要找节点上的 `picture_1`…`picture_9` 接口。
 
 ### 8. 成片接线
 
@@ -165,6 +171,7 @@ Tela Director (images, fps, audio)
 | 还要手动跑 patch 脚本吗？ | **不用**。`git pull` 本插件后 **重启 ComfyUI** 即可；`__init__.py` 会自动挂接。 |
 | 升级 MiniMax 后要做什么？ | **重启 ComfyUI**（自动重新挂接）。不必记命令。 |
 | 没 UI 怎么办？ | 确认已装 MiniMax → **重启 ComfyUI** → 硬刷新 → **删掉节点重拖**；看启动日志与 F12 是否 `[Tela Director] 未加载 MiniMax 导演台 UI`。仍失败时可手动：`python3 ComfyUI-Tela-Director/scripts/patch_minimax_timeline_for_tela.py "$(pwd)"`。 |
+| 种子 / 步数显示 **NaN**、采样项错位？ | Tela 节点已与 MiniMax 对齐 `bd_grp_sample` + `cfg` + 字段顺序。请 **更新插件并重启**；**删掉旧节点重新从菜单添加**（旧工作流可能按错误序号存了值）。选中节点后会自动把 NaN 修回默认（种子 7、步数 8、denoise 1.0）。 |
 
 ---
 

@@ -271,13 +271,19 @@ class TelaDirector:
                     ("r2v — 参考主体生视频(Reference to Video)",),
                     {"default": "r2v — 参考主体生视频(Reference to Video)"},
                 ),
-                "frame_rate": ("FLOAT", {"default": 24.0, "min": 1.0, "max": 120.0, "step": 0.01}),
-                "width": ("INT", {"default": 480, "min": 32, "max": 4096, "step": 32}),
-                "height": ("INT", {"default": 864, "min": 32, "max": 4096, "step": 32}),
-                "ref_max_size": ("INT", {"default": 864, "min": 32, "max": 8192, "step": 32}),
-                "total_frames": ("INT", {"default": 124, "min": MIN_TAIL_FRAMES, "max": 100000}),
                 "global_prompt": ("STRING", {"default": "", "multiline": True}),
-                "timeline_data": ("STRING", {"default": "", "multiline": True}),
+                # 与 MiniMax 导演节点同序，避免挂接导演台 UI 后采样控件错位 / NaN
+                "bd_grp_sample": ("BDGROUP", {"default": "采样设置"}),
+                "cfg": (
+                    "FLOAT",
+                    {
+                        "default": 1.0,
+                        "min": 0.0,
+                        "max": 30.0,
+                        "step": 0.01,
+                        "tooltip": "与 MiniMax 导演台布局对齐；Tela sample_h3 不使用 CFG。",
+                    },
+                ),
                 "seed": ("INT", {
                     "default": 7,
                     "min": 0,
@@ -285,6 +291,18 @@ class TelaDirector:
                     "control_after_generate": True,
                     "tooltip": "每段 Tela 采样共用；右侧可选择 randomize / increment 等。",
                 }),
+                "frame_rate": ("FLOAT", {"default": 24.0, "min": 1.0, "max": 120.0, "step": 0.01}),
+                "width": ("INT", {"default": 480, "min": 32, "max": 4096, "step": 32}),
+                "height": ("INT", {"default": 864, "min": 32, "max": 4096, "step": 32}),
+                "ref_max_size": ("INT", {"default": 864, "min": 32, "max": 8192, "step": 32}),
+                "total_frames": ("INT", {"default": 124, "min": MIN_TAIL_FRAMES, "max": 100000}),
+                "timeline_data": ("STRING", {"default": "", "multiline": True}),
+                "continuity": (CONTINUITY_CHOICES, {"default": "上一段末帧"}),
+                "continuity_frames": ("INT", {"default": 22, "min": 22, "max": 362, "step": 17}),
+                "force_single_pass": ("BOOLEAN", {"default": False}),
+            },
+            "optional": {
+                "bd_grp_advanced": ("BDGROUP", {"default": "高级采样"}),
                 "sampler": (SAMPLER_CHOICES, {"default": "euler"}),
                 "steps": ("INT", {"default": 8, "min": 1, "max": 100}),
                 "scheduler": (SCHEDULER_CHOICES, {"default": "default"}),
@@ -294,12 +312,15 @@ class TelaDirector:
                 "attention": (ATTENTION_CHOICES, {"default": "spark"}),
                 "vram_budget": (VRAM_CHOICES, {"default": "auto"}),
                 "custom_vram_budget": ("STRING", {"default": ""}),
-                "continuity": (CONTINUITY_CHOICES, {"default": "上一段末帧"}),
-                "continuity_frames": ("INT", {"default": 22, "min": 22, "max": 362, "step": 17}),
-                "force_single_pass": ("BOOLEAN", {"default": False}),
+                "bd_grp_perf": ("BDGROUP", {"default": "性能"}),
                 "clear_vram_between_segments": ("BOOLEAN", {"default": True}),
-            },
-            "optional": {
+                "export_source_images": (
+                    "BOOLEAN",
+                    {
+                        "default": False,
+                        "tooltip": "与 MiniMax 导演台布局对齐；Tela Director 不输出 source_images。",
+                    },
+                ),
                 "lora_stack": ("MIE_TELA_LORA_STACK",),
                 "sigmas": ("SIGMAS",),
                 "segments": ("STRING", {"default": "", "multiline": True}),
@@ -339,9 +360,11 @@ class TelaDirector:
         overlap = max(MIN_TAIL_FRAMES, validate_overlap(int(kwargs["continuity_frames"]), layout))
 
         sample_h3 = _find_sample_h3()
-        scheduler = kwargs["scheduler"]
-        denoise = float(kwargs["denoise"])
-        if kwargs["sampler"] == "pika_6":
+        sampler = kwargs.get("sampler") or "euler"
+        steps = int(kwargs.get("steps") or 8)
+        scheduler = kwargs.get("scheduler") or "default"
+        denoise = float(kwargs.get("denoise") or 1.0)
+        if sampler == "pika_6":
             scheduler = "default"
             denoise = 1.0
 
@@ -373,7 +396,7 @@ class TelaDirector:
                     guide = _tail_video(previous, overlap, layout.frame_rate)
                     used = "上一段尾部引导"
             single_pass = bool(kwargs["force_single_pass"])
-            if kwargs["sampler"] == "res_multistep" and guide is not None and not single_pass:
+            if sampler == "res_multistep" and guide is not None and not single_pass:
                 single_pass = True
             reference_images = None
             if len(pictures) > 1:
@@ -386,24 +409,24 @@ class TelaDirector:
                 model_type="Ref2VA",
                 checkpoint=kwargs["checkpoint"],
                 prompt=prompt,
-                sampler=kwargs["sampler"],
-                steps=int(kwargs["steps"]),
+                sampler=sampler,
+                steps=steps,
                 denoise=denoise,
                 seed=int(kwargs["seed"]),
-                vram_budget=kwargs["vram_budget"],
+                vram_budget=kwargs.get("vram_budget") or "auto",
                 custom_vram_budget=kwargs.get("custom_vram_budget") or "",
                 lora_stack=kwargs.get("lora_stack"),
                 reference_image=pictures[0] if pictures else None,
                 reference_images=reference_images,
                 reference_video=guide,
                 reference_audio=ref_audio,
-                video_shift=float(kwargs["video_shift"]),
+                video_shift=float(kwargs.get("video_shift") or 6.0),
                 text_encoder=kwargs["text_encoder"],
                 video_vae=kwargs["video_vae"],
                 audio_vae=kwargs["audio_vae"],
-                attention_mode=kwargs["attention"],
+                attention_mode=kwargs.get("attention") or "spark",
                 scheduler=scheduler,
-                audio_shift=float(kwargs["audio_shift"]),
+                audio_shift=float(kwargs.get("audio_shift") or 3.0),
                 force_single_pass=single_pass,
                 sigmas=kwargs.get("sigmas"),
                 live_preview=False,
@@ -422,7 +445,7 @@ class TelaDirector:
             )
             previous = images
             del _latent
-            if kwargs["clear_vram_between_segments"]:
+            if kwargs.get("clear_vram_between_segments", True):
                 _release_vram()
 
         report = "\n".join(lines + [f"合计 {cursor} 帧"])
