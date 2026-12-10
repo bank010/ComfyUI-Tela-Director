@@ -313,7 +313,34 @@ def locate_timeline(custom_nodes: Path) -> Path | None:
     return None
 
 
+# bank010/ComfyUI_MiniMaxH3_Director：素材组由固定任务节点类型打开，不要改写整份 timeline。
+FORK_TASK_KEYS = """const FIXED_DIRECTOR_TASK_KEYS = Object.freeze({
+    MiniMaxH3DirectorTextToVideo: "t2v",
+    MiniMaxH3DirectorImageToVideo: "fl2v",
+    MiniMaxH3DirectorReferenceToVideo: "r2v",
+    MiniMaxH3DirectorReferenceToVideoV2: "r2v",
+});"""
+
+FORK_TASK_KEYS_TELA = """const FIXED_DIRECTOR_TASK_KEYS = Object.freeze({
+    MiniMaxH3DirectorTextToVideo: "t2v",
+    MiniMaxH3DirectorImageToVideo: "fl2v",
+    MiniMaxH3DirectorReferenceToVideo: "r2v",
+    MiniMaxH3DirectorReferenceToVideoV2: "r2v",
+    MieTelaDirector: "r2v",
+    MieTelaDirectorReferenceToVideo: "r2v",
+});"""
+
+
 def patch_text(text: str) -> str:
+    if "FIXED_DIRECTOR_TASK_KEYS" in text:
+        if 'MieTelaDirectorReferenceToVideo: "r2v"' in text:
+            return text
+        if FORK_TASK_KEYS not in text:
+            raise RuntimeError(
+                "这是 bank010 导演台，但 FIXED_DIRECTOR_TASK_KEYS 和预期不一致，已停止修改以免盖掉素材组。"
+            )
+        return text.replace(FORK_TASK_KEYS, FORK_TASK_KEYS_TELA, 1)
+
     updated = text
     if MARKER not in updated:
         if IS_NODE_OLD in updated:
