@@ -74,8 +74,7 @@ def main() -> int:
             "inputs": {
                 "video": ["2", 0],
                 "filename_prefix": "tela_refvideo_smoke",
-                "format": "mp4",
-                "codec": "h264",
+                "format": "auto",
             },
         },
     }

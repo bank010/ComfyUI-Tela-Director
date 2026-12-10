@@ -9,6 +9,50 @@ log = logging.getLogger("ComfyUI-Tela-Director")
 
 MARKER = "/* TELA_DIRECTOR_NODE_BRIDGE */"
 WIRED_MARKER = "/* TELA_WIRED_INPUT_SYNC */"
+R2V_MARKER = "/* TELA_R2V_UI_SYNC */"
+
+R2V_BLOCK = """
+/* TELA_R2V_UI_SYNC */
+MiniMaxH3DirectorEditor.prototype.syncTelaDirectorR2vUi = function syncTelaDirectorR2vUi() {
+    if (!isTelaDirectorNode(this.node)) return;
+    const R2V_LABEL = "r2v — 参考主体生视频(Reference to Video)";
+    if (this.taskTypeWidget) {
+        this.taskTypeWidget.value = R2V_LABEL;
+        this.taskTypeWidget.callback?.(R2V_LABEL);
+    }
+    if (this.globalTask) this.globalTask.value = "r2v";
+    this.timeline ||= {};
+    this.timeline.global ||= {
+        refs: [], refVideos: [], refAudios: [],
+        commonEnabled: false, commonCollapsed: false,
+    };
+    this.timeline.global.taskType = "r2v";
+    this.timeline.batchWorkspaces ||= { r2v: { segments: [], globalCommon: {} } };
+    this.timeline.batchWorkspaces.r2v.globalCommon ||= { refs: [], refVideos: [], refAudios: [] };
+    ensureImageBatchTimeline(this);
+    this._directorMode = "prompt_batch";
+    this.applyTaskLayout(this._directorMode);
+    this.populateTaskSelect?.(this.globalTask, this.taskTypeWidget?.value);
+    if (this.isR2vBatch?.()) setR2vToolbar(this, true);
+    this.setEditMode?.(this.timeline.editMode || "global");
+    this.updateModeUI?.();
+    this.renderImageBatchGroups?.();
+    if (taskUsesReferenceAudios("r2v")) this.renderRefAudioSlots?.();
+    if (this.usesR2vCommonPanel?.()) this.renderR2vCommonVideoSlots?.();
+    this.scheduleTimelineSync?.();
+    this.updateDomWidgetHeight?.();
+};
+
+const _telaWrapInitDirectorEditor = initDirectorEditor;
+initDirectorEditor = function initDirectorEditorTelaWrap(node) {
+    const editor = _telaWrapInitDirectorEditor(node);
+    if (editor && isTelaDirectorNode(node)) {
+        queueMicrotask(() => editor.syncTelaDirectorR2vUi());
+        setTimeout(() => editor.syncTelaDirectorR2vUi(), 150);
+    }
+    return editor;
+};
+"""
 
 IS_NODE_OLD = """function isMiniMaxH3DirectorNode(node) {
     const cls = node?.comfyClass || node?.type || "";
@@ -121,15 +165,17 @@ def patch_text(text: str) -> str:
                 "minimax_timeline.js 结构已变，无法自动挂接 Tela 导演台。"
                 "请升级 ComfyUI-Tela-Director 或向 AIMixer 提 Issue。"
             )
+    anchor = "function findDirectorNode(nodeId) {"
+    if anchor not in updated:
+        raise RuntimeError("minimax_timeline.js 缺少 findDirectorNode，无法挂接。")
     if WIRED_MARKER not in updated:
-        anchor = "function findDirectorNode(nodeId) {"
-        if anchor not in updated:
-            raise RuntimeError("minimax_timeline.js 缺少 findDirectorNode，无法挂接。")
         updated = updated.replace(anchor, WIRED_BLOCK + "\n" + anchor, 1)
         if CONN_HOOK_OLD in updated:
             updated = updated.replace(CONN_HOOK_OLD, CONN_HOOK_NEW, 1)
         if INIT_HOOK_OLD in updated:
             updated = updated.replace(INIT_HOOK_OLD, INIT_HOOK_NEW, 1)
+    if R2V_MARKER not in updated:
+        updated = updated.replace(anchor, R2V_BLOCK + "\n" + anchor, 1)
     return updated
 
 
@@ -140,7 +186,7 @@ def apply_minimax_ui_patch(custom_nodes: Path | None = None) -> str:
     if path is None:
         return "missing_minimax"
     original = path.read_text(encoding="utf-8")
-    if MARKER in original and WIRED_MARKER in original:
+    if MARKER in original and WIRED_MARKER in original and R2V_MARKER in original:
         return "already"
     try:
         updated = patch_text(original)
