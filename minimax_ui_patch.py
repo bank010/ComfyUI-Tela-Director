@@ -14,8 +14,15 @@ R2V_MARKER = "/* TELA_R2V_UI_SYNC */"
 
 R2V_BLOCK = """
 /* TELA_R2V_UI_SYNC */
+function telaAssignWidget(w, value) {
+    if (!w || Object.is(w.value, value)) return;
+    w.value = value;
+}
+
 function normalizeTelaDirectorSampleWidgets(node) {
-    if (!isTelaDirectorNode(node)) return;
+    if (!isTelaDirectorNode(node) || node._telaNormalizingWidgets) return;
+    node._telaNormalizingWidgets = true;
+    try {
     const intDefaults = { seed: 7, steps: 8, continuity_frames: 22 };
     const floatDefaults = {
         cfg: 1.0,
@@ -35,30 +42,19 @@ function normalizeTelaDirectorSampleWidgets(node) {
     for (const w of node.widgets || []) {
         const name = w.name;
         if (isBad(w.value)) {
-            if (name in intDefaults) {
-                w.value = intDefaults[name];
-                w.callback?.(w.value);
-            } else if (name in floatDefaults) {
-                w.value = floatDefaults[name];
-                w.callback?.(w.value);
-            } else if (name in comboDefaults) {
-                w.value = comboDefaults[name];
-                w.callback?.(w.value);
-            }
+            if (name in intDefaults) telaAssignWidget(w, intDefaults[name]);
+            else if (name in floatDefaults) telaAssignWidget(w, floatDefaults[name]);
+            else if (name in comboDefaults) telaAssignWidget(w, comboDefaults[name]);
         } else if (name === "sampler" && typeof w.value === "number") {
-            w.value = comboDefaults.sampler;
-            w.callback?.(w.value);
+            telaAssignWidget(w, comboDefaults.sampler);
         } else if (name === "steps" && typeof w.value !== "number") {
             const n = parseInt(String(w.value), 10);
-            w.value = Number.isFinite(n) ? n : intDefaults.steps;
-            w.callback?.(w.value);
+            telaAssignWidget(w, Number.isFinite(n) ? n : intDefaults.steps);
         } else if (name === "seed" && typeof w.value !== "number") {
             const n = parseInt(String(w.value), 10);
-            w.value = Number.isFinite(n) ? n : intDefaults.seed;
-            w.callback?.(w.value);
+            telaAssignWidget(w, Number.isFinite(n) ? n : intDefaults.seed);
         } else if (name === "denoise" && typeof w.value === "number" && w.value > 1.0) {
-            w.value = floatDefaults.denoise;
-            w.callback?.(w.value);
+            telaAssignWidget(w, floatDefaults.denoise);
         }
     }
     const seedW = node.widgets?.find((w) => w.name === "seed");
@@ -66,11 +62,13 @@ function normalizeTelaDirectorSampleWidgets(node) {
         for (const lw of seedW.linkedWidgets) {
             if (!isBad(lw.value)) continue;
             const opts = lw.options?.values || lw.options?.enum;
-            lw.value = opts?.[0] ?? "randomize";
-            lw.callback?.(lw.value);
+            telaAssignWidget(lw, opts?.[0] ?? "randomize");
         }
     }
     node.setDirtyCanvas?.(true, true);
+    } finally {
+        node._telaNormalizingWidgets = false;
+    }
 }
 globalThis.normalizeTelaDirectorSampleWidgets = normalizeTelaDirectorSampleWidgets;
 
@@ -97,22 +95,22 @@ MiniMaxH3DirectorEditor.prototype.scrollTelaBatchCardIntoView = function scrollT
     card?.scrollIntoView({ block: "nearest", behavior: "smooth" });
 };
 
-MiniMaxH3DirectorEditor.prototype.syncTelaDirectorR2vUi = function syncTelaDirectorR2vUi() {
-    if (!isTelaDirectorNode(this.node)) return;
+MiniMaxH3DirectorEditor.prototype.syncTelaDirectorR2vUi = function syncTelaDirectorR2vUi(opts = {}) {
+    if (!isTelaDirectorNode(this.node) || this._telaSyncingR2vUi) return;
+    this._telaSyncingR2vUi = true;
+    try {
     normalizeTelaDirectorSampleWidgets(this.node);
     const R2V_LABEL = "r2v — 参考主体生视频(Reference to Video)";
     if (this.taskTypeWidget) {
-        this.taskTypeWidget.value = R2V_LABEL;
-        this.taskTypeWidget.callback?.(R2V_LABEL);
+        const prev = this.taskTypeWidget.value;
+        telaAssignWidget(this.taskTypeWidget, R2V_LABEL);
+        if (prev !== R2V_LABEL) this.taskTypeWidget.callback?.(R2V_LABEL);
     }
     if (this.globalTask) this.globalTask.value = "r2v";
     const fpsW = this.frameRateWidget;
     const fps = parseFloat(fpsW?.value || this.timeline?.frameRate || 24);
     if (!Number.isFinite(fps) || fps > 60 || fps < 8) {
-        if (fpsW) {
-            fpsW.value = 24;
-            fpsW.callback?.(24);
-        }
+        telaAssignWidget(fpsW, 24);
         if (this.timeline) this.timeline.frameRate = 24;
     }
     this.timeline ||= {};
@@ -135,7 +133,13 @@ MiniMaxH3DirectorEditor.prototype.syncTelaDirectorR2vUi = function syncTelaDirec
     if (this.usesR2vCommonPanel?.()) this.renderR2vCommonVideoSlots?.();
     this.scheduleTimelineSync?.();
     this.updateDomWidgetHeight?.();
-    this.scrollTelaBatchCardIntoView?.();
+    if (opts.scrollToBatch !== false && !this._telaBatchScrolledOnce) {
+        this._telaBatchScrolledOnce = true;
+        this.scrollTelaBatchCardIntoView?.();
+    }
+    } finally {
+        this._telaSyncingR2vUi = false;
+    }
 };
 
 if (!MiniMaxH3DirectorEditor.prototype._telaR2vDrawPatched) {
@@ -170,16 +174,19 @@ if (!MiniMaxH3DirectorEditor.prototype._telaR2vDrawPatched) {
     };
 }
 
-const _telaWrapInitDirectorEditor = initDirectorEditor;
-initDirectorEditor = function initDirectorEditorTelaWrap(node) {
-    if (isTelaDirectorNode(node)) normalizeTelaDirectorSampleWidgets(node);
-    const editor = _telaWrapInitDirectorEditor(node);
-    if (editor && isTelaDirectorNode(node)) {
-        queueMicrotask(() => editor.syncTelaDirectorR2vUi());
-        setTimeout(() => editor.syncTelaDirectorR2vUi(), 150);
-    }
-    return editor;
-};
+if (!initDirectorEditor._telaDirectorWrapped) {
+    const _telaOrigInitDirectorEditor = initDirectorEditor;
+    initDirectorEditor = function initDirectorEditorTelaWrap(node) {
+        if (isTelaDirectorNode(node)) normalizeTelaDirectorSampleWidgets(node);
+        const editor = _telaOrigInitDirectorEditor(node);
+        if (editor && isTelaDirectorNode(node) && !editor._telaR2vInitScheduled) {
+            editor._telaR2vInitScheduled = true;
+            queueMicrotask(() => editor.syncTelaDirectorR2vUi?.({ scrollToBatch: true }));
+        }
+        return editor;
+    };
+    initDirectorEditor._telaDirectorWrapped = true;
+}
 """
 
 IS_NODE_OLD = """function isMiniMaxH3DirectorNode(node) {
@@ -304,7 +311,7 @@ def patch_text(text: str) -> str:
             updated = updated.replace(INIT_HOOK_OLD, INIT_HOOK_NEW, 1)
     if R2V_MARKER not in updated:
         updated = updated.replace(anchor, R2V_BLOCK + "\n" + anchor, 1)
-    elif "normalizeTelaDirectorSampleWidgets" not in updated:
+    elif "_telaSyncingR2vUi" not in updated or "initDirectorEditor._telaDirectorWrapped" not in updated:
         updated = re.sub(
             r"/\* TELA_R2V_UI_SYNC \*/.*?return editor;\n};",
             R2V_BLOCK.strip(),
