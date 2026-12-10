@@ -112,19 +112,36 @@ def _merge_prompt(common: str, segment: str, *, widget_global: str = "") -> str:
             out.append(part)
             seen.add(part)
     if not out:
-        raise ValueError("片段提示词是空的。")
+        raise ValueError(
+            "素材组提示词是空的。请在导演台「素材」卡片的提示词框里填写描述；"
+            "只上传参考图或参考视频不会自动生成提示词。"
+        )
     return "\n\n".join(out)
+
+
+def _segment_prompt(item: dict) -> str:
+    for key in ("prompt", "positive", "text"):
+        value = item.get(key)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    return ""
 
 
 def _timeline_segments(data: dict) -> list[dict]:
     items = data.get("segments")
-    if isinstance(items, list) and items:
-        return items
     batch = data.get("batchWorkspaces") or {}
     workspace = batch.get("r2v") or {}
-    items = workspace.get("segments")
+    workspace_items = workspace.get("segments")
     if isinstance(items, list) and items:
+        if any(_segment_prompt(item) for item in items if isinstance(item, dict)):
+            return items
+        if isinstance(workspace_items, list) and any(
+            isinstance(item, dict) and _segment_prompt(item) for item in workspace_items
+        ):
+            return workspace_items
         return items
+    if isinstance(workspace_items, list) and workspace_items:
+        return workspace_items
     raise ValueError("时间轴里没有素材组 / 片段。")
 
 
@@ -193,12 +210,11 @@ def parse_timeline(
         continuity_mode=str(output.get("continuityMode") or "guide").lower(),
     )
 
-    common_prompt = ""
+    common_prompt = str(global_common.get("prompt") or global_block.get("prompt") or "").strip()
     common_images: list[str] = []
     common_videos: list[str] = []
     common_audios: list[str] = []
     if common_enabled:
-        common_prompt = str(global_common.get("prompt") or global_block.get("prompt") or "").strip()
         common_images = list(_collect_names(global_common.get("refs") or global_block.get("refs"), MAX_REF_IMAGES))
         common_videos = list(_collect_names(global_common.get("refVideos") or global_block.get("refVideos"), MAX_REF_VIDEOS))
         common_audios = list(_collect_names(global_common.get("refAudios") or global_block.get("refAudios"), MAX_REF_AUDIOS))
@@ -234,7 +250,7 @@ def parse_timeline(
                 audios.append(name)
         if len(images) > MAX_REF_IMAGES:
             raise ValueError(f"第 {index} 组参考图超过 {MAX_REF_IMAGES} 张。")
-        prompt = _merge_prompt(common_prompt, str(item.get("prompt") or ""), widget_global=global_prompt)
+        prompt = _merge_prompt(common_prompt, _segment_prompt(item), widget_global=global_prompt)
         continuity = bool(item.get("continuityFromPrev", item.get("continuity", False)))
         shots.append(Shot(
             index=index,

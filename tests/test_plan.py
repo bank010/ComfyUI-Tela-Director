@@ -75,6 +75,15 @@ class TimelineTest(unittest.TestCase):
         shots2, _ = parse_timeline(raw, global_prompt="from widget")
         self.assertTrue(shots2[0].prompt.startswith("from widget"))
 
+    def test_global_prompt_is_used_when_the_group_prompt_is_empty(self):
+        raw = json.dumps({
+            "global": {"prompt": "same person, indoor light", "commonEnabled": False},
+            "segments": [{"prompt": "", "frames": 22, "refs": [{"imageFile": "001.jpg"}]}],
+        })
+        shots, _ = parse_timeline(raw)
+        self.assertEqual(shots[0].prompt, "same person, indoor light")
+        self.assertEqual(shots[0].image_files, ("001.jpg",))
+
     def test_reference_video_in_the_timeline_is_accepted(self):
         raw = json.dumps({"segments": [{
             "prompt": "shot", "frames": 22,
