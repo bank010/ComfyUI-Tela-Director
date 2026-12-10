@@ -68,7 +68,10 @@ def main() -> int:
                 "clear_vram_between_segments": True,
             },
         },
-        "2": {"class_type": "CreateVideo", "inputs": {"images": ["1", 0], "fps": ["1", 1], "audio": ["1", 1]}},
+        "2": {
+            "class_type": "CreateVideo",
+            "inputs": {"images": ["1", 0], "audio": ["1", 1], "fps": ["1", 2]},
+        },
         "3": {
             "class_type": "SaveVideo",
             "inputs": {
