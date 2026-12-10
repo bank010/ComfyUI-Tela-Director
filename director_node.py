@@ -7,6 +7,7 @@ import sys
 from fractions import Fraction
 from pathlib import Path
 
+from .minimax_import import find_minimax_root, import_minimax_attr
 from .plan import FPS, Shot, TimelineLayout, parse_timeline
 
 log = logging.getLogger("ComfyUI-Tela-Director")
@@ -114,24 +115,39 @@ def _load_image(name: str):
 
 def _load_audio_file(name: str):
     try:
-        from ComfyUI_MiniMaxH3_Director.lib.audio_io import load_reference_audio
+        load_reference_audio = import_minimax_attr("lib.audio_io", "load_reference_audio")
     except ImportError as exc:
-        raise ValueError(
-            f"加载参考音频 {name} 需要安装 ComfyUI_MiniMaxH3_Director。"
-        ) from exc
+        raise ValueError(_media_import_help(name, exc)) from exc
     audio = load_reference_audio(str(_resolve_input_file(name)))
     if audio is None:
         raise ValueError(f"无法读取参考音频 {name}。")
     return audio
 
 
+def _media_import_help(media_name: str, exc: ImportError) -> str:
+    root = find_minimax_root()
+    base = (
+        f"加载参考媒体「{media_name}」需要 MiniMax 插件的 video_io/audio_io。"
+    )
+    if root is None:
+        return (
+            f"{base}\n"
+            "未安装 ComfyUI_MiniMaxH3_Director：在 custom_nodes 执行\n"
+            "  git clone https://github.com/AIMixer/ComfyUI_MiniMaxH3_Director.git\n"
+            "然后 pip install -r ComfyUI_MiniMaxH3_Director/requirements.txt 并重启 ComfyUI。"
+        )
+    return (
+        f"{base}\n"
+        f"已找到插件目录 {root}，但导入失败: {exc}\n"
+        f"请执行: pip install -r {root}/requirements.txt（opencv-python-headless、imageio-ffmpeg）并重启。"
+    )
+
+
 def _load_video_tensor(name: str, frames: int, layout: TimelineLayout):
     try:
-        from ComfyUI_MiniMaxH3_Director.lib.video_io import load_reference_video_clip
+        load_reference_video_clip = import_minimax_attr("lib.video_io", "load_reference_video_clip")
     except ImportError as exc:
-        raise ValueError(
-            f"加载参考视频 {name} 需要安装 ComfyUI_MiniMaxH3_Director。"
-        ) from exc
+        raise ValueError(_media_import_help(name, exc)) from exc
     timeline = {
         "frameRate": layout.frame_rate,
         "refMaxSize": layout.ref_max_size,
