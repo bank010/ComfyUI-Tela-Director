@@ -1,9 +1,13 @@
 # ComfyUI Tela Director
 
 > [!IMPORTANT]
-> **本项目已停止维护。** 请移步 [ComfyUI-Tela-Director-Pro](https://github.com/bank010/ComfyUI-Tela-Director-Pro)，后续功能更新和问题修复将在 Pro 版进行。
+> **本项目已停止维护，后续更新请移步 [ComfyUI-Tela-Director-Pro](https://github.com/bank010/ComfyUI-Tela-Director-Pro)。**
 >
-> [查看 Pro 版安装说明](https://github.com/bank010/ComfyUI-Tela-Director-Pro#六安装方式)。以下文档仅供旧版用户查阅。
+> 旧版需要三个插件配合使用。`ComfyUI_MiniMaxH3_Director` 提供导演台界面，`ComfyUI-Mie-Tela` 调用 Tela 引擎，本项目负责连接两者。三个项目各自更新，用户安装时要核对多个版本，遇到问题也很难判断是哪一环出了错。
+>
+> 为了简化安装和维护，我们把多段导演台和 Tela 引擎接口整合到了 **Pro 版**，无需再单独安装上述两个插件。今后的新功能、引擎适配和问题修复都将在 Pro 版进行。
+>
+> **新用户**请直接查看 [Pro 版安装说明](https://github.com/bank010/ComfyUI-Tela-Director-Pro#六安装方式)。如果你已经在用旧版，建议先备份工作流，再用 [Pro 版示例工作流](https://github.com/bank010/ComfyUI-Tela-Director-Pro/tree/main/example_workflows) 验证环境。下方文档仅供旧版用户查阅。
 
 多段 **r2v（参考主体生视频）**：画布用 **MiniMax H3 导演台**（时间轴、素材组、参考图/音视频上传），每一段用 **[ComfyUI-Mie-Tela](https://github.com/MieMieeeee/ComfyUI-Mie-Tela)** 做加速采样。本插件 **不再** 提供第二层简化导演台 UI。
 
