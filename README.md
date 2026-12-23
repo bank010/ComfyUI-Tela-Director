@@ -1,5 +1,10 @@
 # ComfyUI Tela Director
 
+> [!IMPORTANT]
+> **本项目已停止维护。** 请移步 [ComfyUI-Tela-Director-Pro](https://github.com/bank010/ComfyUI-Tela-Director-Pro)，后续功能更新和问题修复将在 Pro 版进行。
+>
+> [查看 Pro 版安装说明](https://github.com/bank010/ComfyUI-Tela-Director-Pro#六安装方式)。以下文档仅供旧版用户查阅。
+
 多段 **r2v（参考主体生视频）**：画布用 **MiniMax H3 导演台**（时间轴、素材组、参考图/音视频上传），每一段用 **[ComfyUI-Mie-Tela](https://github.com/MieMieeeee/ComfyUI-Mie-Tela)** 做加速采样。本插件 **不再** 提供第二层简化导演台 UI。
 
 成片在 ComfyUI 里接 **CreateVideo → SaveVideo**（输出 mp4，不是 SaveImage）。
